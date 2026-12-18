@@ -1,0 +1,7 @@
+flask>=3.0
+flask-socketio>=5.3
+pymap3d
+numpy
+pytest
+coverage
+flake8

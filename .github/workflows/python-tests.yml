@@ -1,0 +1,44 @@
+name: Python tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Nothing here writes to the repo; keep the token read-only.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: python/dev/requirements.txt
+
+      - name: Install dev dependencies
+        run: pip install -r dev/requirements.txt
+
+      # Only the flake8 classes that mean a runtime failure (syntax errors,
+      # undefined names, bad comparisons). The tree has pre-existing unused
+      # imports/variables; widen this once those are cleaned up.
+      - name: Lint (syntax errors and undefined names)
+        run: flake8 --select=E9,F63,F7,F82 .
+
+      - name: Unit tests with coverage
+        run: |
+          coverage run -m pytest -q -p no:cacheprovider .
+          coverage report
+
+      # The real-clock smoke run takes tens of seconds; it is a script, not
+      # a unit test, so it runs after the suite rather than inside it.
+      - name: Smoke sequence on fake hardware
+        run: python dev/smoke_sequence.py

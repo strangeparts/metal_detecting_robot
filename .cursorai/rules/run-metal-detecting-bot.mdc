@@ -1,0 +1,52 @@
+---
+description: How to start and inspect the metal-detecting-bot app
+alwaysApply: true
+globs:
+  - "**/*"
+---
+
+The app identifier is `user:metaldetectingbot` (no hyphen, unlike the GitHub repo `metal-detecting-bot`). The web UI serves on port 7000.
+
+## On a laptop (dev harness, no bot needed)
+`python/dev/run_web_server.py` runs the real `StateMachine` against the fake hardware in `python/dev/fakes.py`, so the web UI, controller and persistence flow can be exercised without the bot.
+
+```sh
+cd python
+python3 -m venv dev/.venv && dev/.venv/bin/pip install -r dev/requirements.txt   # once
+cd dev
+.venv/bin/python run_web_server.py              # serves on :7000
+PORT=7001 .venv/bin/python run_web_server.py    # macOS AirPlay squats on 7000; use another port
+```
+
+Then open http://localhost:7001/.
+
+## On the bot
+The bot is at `192.168.0.154` (ranch LAN only); the repo is cloned at `~/ArduinoApps/metaldetectingbot`. Run these over SSH on the bot.
+
+### Prereqs
+- CLI installed: `arduino-app-cli --version`
+
+### Deploy / Restart
+Deploy is a `git pull` on the bot, then bounce the app:
+
+```sh
+cd ~/ArduinoApps/metaldetectingbot
+git pull
+arduino-app-cli app stop user:metaldetectingbot
+arduino-app-cli app start user:metaldetectingbot
+```
+
+- `arduino-app-cli app start user:metaldetectingbot` alone also (re)launches a stopped app.
+- `app start` recompiles and reflashes the Arduino sketch every time (about a minute), so sketch changes on the checked-out branch go live on the next start.
+- The repo is bind-mounted into the running container, so `git pull` changes the running app's files in place. Put the robot in STOPPED before pulling, and treat pull + restart as one step.
+
+### Logs
+- Recent logs:
+  - `arduino-app-cli app logs user:metaldetectingbot --tail 200`
+- Stream logs:
+  - `arduino-app-cli app logs user:metaldetectingbot --follow`
+
+### Troubleshooting
+- If logs are empty, confirm the app is running:
+  - `arduino-app-cli app list`
+- If the Bridge is dead after a restart (every `Bridge.call` times out, no IMU or GPS), see "Restarting the bot" in `README.md` and the recovery scripts in `tools/`.

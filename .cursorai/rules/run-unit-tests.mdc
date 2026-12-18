@@ -1,0 +1,108 @@
+---
+description: How to run unit tests for the metal-detecting-bot project
+alwaysApply: true
+globs:
+  - "**/*_test.py"
+---
+
+The unit suite runs on a laptop against the fake hardware in `python/dev/` (no bot needed). CI (`.github/workflows/python-tests.yml`) is the source of truth for what "passing" means: lint, the unit suite with a coverage floor, then a smoke run.
+
+## Prerequisites
+- Python 3.12+ installed (CI runs 3.12; the bot runs 3.13)
+- A virtual environment at `python/dev/.venv` with the dev dependencies (flask, flask-socketio, pymap3d, numpy, pytest, coverage, flake8):
+
+```bash
+cd python
+python3 -m venv dev/.venv && dev/.venv/bin/pip install -r dev/requirements.txt
+```
+
+## Running Tests
+All commands run from `python/`.
+
+### Run All Tests (what CI runs)
+```bash
+cd python
+./run_tests.sh
+```
+
+`run_tests.sh` prefers `dev/.venv/bin/python` and runs the same commands CI does, minus the lint and the smoke run:
+
+```bash
+cd python
+dev/.venv/bin/python -m coverage run -m pytest -q -p no:cacheprovider .
+dev/.venv/bin/python -m coverage report    # fails below fail_under in .coveragerc (90%)
+```
+
+### Lint (CI's flake8 pass)
+```bash
+cd python
+dev/.venv/bin/python -m flake8 --select=E9,F63,F7,F82 --extend-exclude=dev/.venv .
+```
+
+CI runs `flake8 --select=E9,F63,F7,F82 .`; locally the `--extend-exclude` keeps flake8 out of the venv's site-packages, which `.flake8` does not exclude.
+
+### Run Specific Test File
+```bash
+cd python
+dev/.venv/bin/python -m pytest -q -p no:cacheprovider <module>_test.py
+```
+
+### Run Specific Test Class or Method
+```bash
+cd python
+dev/.venv/bin/python -m pytest -q -p no:cacheprovider <module>_test.py::<TestClass>
+dev/.venv/bin/python -m pytest -q -p no:cacheprovider <module>_test.py::<TestClass>::<test_method>
+dev/.venv/bin/python -m pytest -q -p no:cacheprovider -k <substring> .
+```
+
+### Smoke Sequence (CI's last step)
+```bash
+cd python
+dev/.venv/bin/python dev/smoke_sequence.py
+```
+
+This drives the real state machine on fake hardware against the real clock (about 25 seconds). It is a script, not a unit test, and stays out of the unit suite.
+
+## Test Structure
+- Tests live next to the code they test, in `python/`
+- Each test file is named `<module>_test.py` (e.g. `gps_test.py` for `gps.py`)
+- Run them with pytest. Most files use `unittest.TestCase`, but some (e.g. `audio_monitor_test.py`) are pytest-style plain classes that `python -m unittest discover` silently skips
+- Tests import modules by name (`import gps`), which works because they run from `python/`
+- Tests that import modules needing the `arduino` runtime put `python/dev/` on `sys.path` themselves, which provides the stub `arduino` package; fake hardware lives in `python/dev/fakes.py`
+- The suite never sleeps: drivers, watchdogs and the RTCM client take an injected clock
+
+## Common Test Files
+- `lawnmower_algorithm_test.py` - Core lawnmower algorithm tests
+- `sequential_waypoint_controller_test.py` - Waypoint controller tests
+- `state_machine_test.py`, `state_machine_search_test.py`, `state_machine_track_monitor_test.py` - State machine, search sequence and track monitor integration
+- `gps_test.py` - GPS and RTCM/NTRIP handling
+- `vesc_test.py`, `vesc_controller_test.py` - VESC motion drivers and the `VESCController` wrapper
+- `audio_monitor_test.py` - Audio monitoring functionality tests
+- `web_server_test.py`, `web_server_handlers_test.py` - Web UI server and handlers
+
+## Troubleshooting
+
+### Missing Dependencies
+If you get `ModuleNotFoundError` (e.g. numpy, pymap3d, flask), install the dev requirements into the venv:
+```bash
+cd python
+dev/.venv/bin/pip install -r dev/requirements.txt
+```
+`python/requirements.txt` holds only the runtime dependencies the bot installs; the tests need `dev/requirements.txt`.
+
+### Import Issues
+If imports fail, make sure you are running from `python/` rather than the repo root. No `PYTHONPATH` setup is needed.
+
+### Test Failures
+- Check test output for specific failure reasons
+- Some tests may fail due to algorithm behavior changes - review test expectations
+- Use `-v` instead of `-q` for verbose output to see each test's result
+
+## Test Development Guidelines
+- Add new tests to `python/`, next to the module under test
+- Follow naming convention: `<module_name>_test.py` (see `unit-tests.mdc`)
+- Use descriptive test method names: `test_<functionality>_<scenario>`
+- Include docstrings explaining what each test verifies
+- Use `unittest.TestCase` as the base class
+- Inject a fake clock instead of sleeping; a real-clock wait belongs in a script like `dev/smoke_sequence.py`, not the unit suite
+- Keep coverage at or above the `.coveragerc` floor; CI fails below it

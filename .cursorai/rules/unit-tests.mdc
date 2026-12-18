@@ -1,0 +1,143 @@
+---
+description: Unit test simplicity rules for readable and maintainable tests
+alwaysApply: true
+globs:
+  - "**/*_test.py"
+---
+
+# Unit Test Simplicity Rules
+
+## Overview
+All unit tests must be extremely simple and readable. Tests should be easy to understand at a glance without requiring mental parsing of complex logic.
+
+## Core Rules
+
+### 1. One Test File Per Python File
+- **ALWAYS** create exactly one unit test file for each Python source file
+- Test file naming: `<source_filename>_test.py` (e.g., `lawnmower_algorithm_test.py` for `lawnmower_algorithm.py`)
+- **NEVER** use `test_<filename>.py` naming convention - this causes test files to sort separately from source files
+- **NEVER** create multiple test files for the same source file
+- **NEVER** combine tests for multiple source files into one test file
+
+**❌ BAD:**
+```python
+# Multiple test files for same source
+lawnmower_basic_test.py
+lawnmower_advanced_test.py
+lawnmower_edge_cases_test.py
+
+# One test file for multiple sources
+multiple_algorithms_test.py  # Tests lawnmower, spiral, and grid algorithms
+
+# Wrong naming convention (sorts separately from source files)
+test_lawnmower_algorithm.py
+test_sequential_controller.py
+test_audio_monitor.py
+```
+
+**✅ GOOD:**
+```python
+# One test file per source file with correct naming
+lawnmower_algorithm_test.py      # Tests lawnmower_algorithm.py
+sequential_controller_test.py    # Tests sequential_controller.py
+audio_monitor_test.py           # Tests audio_monitor.py
+```
+
+### 2. Every Function/Method Must Have Tests
+- **EVERY** function and method in a Python file must have at least one unit test
+- This includes private methods (those starting with `_`)
+- This includes class methods, static methods, and instance methods
+- **NO EXCEPTIONS** - if it's a function or method, it needs a test
+
+**❌ BAD:**
+```python
+# Source file with untested functions
+def calculate_distance(x1, y1, x2, y2):
+    return math.sqrt((x2-x1)**2 + (y2-y1)**2)
+
+def _helper_function(data):  # No test for this
+    return data * 2
+
+# Test file missing tests
+def test_calculate_distance(self):
+    self.assertEqual(calculate_distance(0, 0, 3, 4), 5)
+# Missing test for _helper_function!
+```
+
+**✅ GOOD:**
+```python
+# Test file covers all functions
+def test_calculate_distance(self):
+    self.assertEqual(calculate_distance(0, 0, 3, 4), 5)
+
+def test_helper_function(self):
+    self.assertEqual(_helper_function(5), 10)
+    self.assertEqual(_helper_function(0), 0)
+```
+
+### 3. No Asserts Inside Loops
+- **NEVER** place assert statements inside loops (for, while, etc.)
+- All assertions must be at the top level of the test function
+- If you need to test multiple values, use separate test functions or explicit assertions
+
+**❌ BAD:**
+```python
+def test_multiple_values(self):
+    values = [1, 2, 3, 4, 5]
+    for value in values:
+        self.assertGreater(value, 0)  # NO - assert inside loop
+```
+
+**✅ GOOD:**
+```python
+def test_positive_values(self):
+    self.assertGreater(1, 0)
+    self.assertGreater(2, 0)
+    self.assertGreater(3, 0)
+    self.assertGreater(4, 0)
+    self.assertGreater(5, 0)
+
+# OR use separate test functions:
+def test_value_1(self):
+    self.assertGreater(1, 0)
+
+def test_value_2(self):
+    self.assertGreater(2, 0)
+```
+
+### 4. Explicit Expected Values
+- **NEVER** use calculated or derived values in assertions
+- Expected values must be explicit literals or constants
+- No function calls, expressions, or variables in the expected value
+
+**❌ BAD:**
+```python
+def test_calculation(self):
+    result = calculate_something()
+    expected = some_function() * 2  # NO - calculated expected value
+    self.assertEqual(result, expected)
+
+def test_math(self):
+    self.assertEqual(2 + 2, calculate_four())  # NO - calculated expected value
+```
+
+**✅ GOOD:**
+```python
+def test_calculation(self):
+    result = calculate_something()
+    self.assertEqual(result, 42)  # YES - explicit literal
+
+def test_math(self):
+    self.assertEqual(2 + 2, 4)  # YES - explicit literal
+```
+
+## Rationale
+- **Readability**: Tests should be immediately understandable
+- **Debugging**: When tests fail, the expected value should be obvious
+- **Maintenance**: Simple tests are easier to maintain and modify
+- **Reliability**: Explicit values reduce the chance of test logic errors
+
+## Enforcement
+- All unit tests must follow these rules
+- Code reviews should specifically check for compliance
+- Refactor existing tests that violate these rules

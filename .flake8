@@ -1,0 +1,15 @@
+[flake8]
+max-line-length = 120
+exclude = 
+    venv,
+    .venv,
+    python/dev/.venv,
+    python/venv,
+    __pycache__,
+    .git
+ignore = 
+    E111,
+    E114,
+    E121,
+    W503,
+    W504

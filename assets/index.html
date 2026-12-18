@@ -1,0 +1,3185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Metal Detecting Bot</title>
+  <style>
+    :root {
+      --bg: #f3f4f6;
+      --card: #ffffff;
+      --border: #e5e7eb;
+      --border-strong: #d1d5db;
+      --text: #111827;
+      --label: #4b5563;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --ok: #047857;
+      --warn: #b45309;
+      --danger: #dc2626;
+      --radius: 10px;
+      --topbar-h: 52px;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-padding-top: calc(var(--topbar-h) + 12px); }
+    body {
+      margin: 0; color: var(--text); background: var(--bg);
+      font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    }
+    h1, h2, h3, p { margin: 0; }
+
+    /* ---- Top bar: always on screen, so E-STOP is always one tap away ---- */
+    .topbar {
+      position: sticky; top: 0; z-index: 20;
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      min-height: var(--topbar-h); padding: 8px 16px;
+      background: var(--card); border-bottom: 1px solid var(--border);
+    }
+    .topbar h1 { font-size: 16px; font-weight: 650; white-space: nowrap; }
+    .topbar nav { display: flex; gap: 2px; margin-left: 6px; }
+    .topbar nav a {
+      padding: 4px 8px; border-radius: 6px; color: var(--label);
+      text-decoration: none; font-size: 13px;
+    }
+    .topbar nav a:hover { background: var(--bg); color: var(--text); }
+    .topbar .spacer { flex: 1; }
+    .pill {
+      display: inline-block; padding: 3px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; white-space: nowrap;
+      background: var(--border); color: #374151;
+    }
+    .pill-ok { background: #d1fae5; color: #065f46; }
+    .pill-bad { background: #fee2e2; color: #991b1b; }
+    #robot-state[data-state="SCANNING"] { background: #d1fae5; color: #065f46; }
+    #robot-state[data-state="SETUP"],
+    #robot-state[data-state^="MANUAL_"] { background: #dbeafe; color: #1e40af; }
+    #robot-state[data-state="BACKUP"],
+    #robot-state[data-state^="WAGGLE_"],
+    #robot-state[data-state="CREEP"] { background: #fef3c7; color: #92400e; }
+
+    /* ---- Buttons and inputs ---- */
+    .btn {
+      border: 1px solid var(--border-strong); background: var(--card); color: var(--text);
+      padding: 7px 12px; border-radius: 8px; cursor: pointer; font: inherit; font-weight: 500;
+    }
+    .btn:hover { background: #f9fafb; border-color: #9ca3af; }
+    .btn:active { background: var(--bg); }
+    .btn.active { background: #1f2937; color: #fff; border-color: #1f2937; }
+    .btn-sm { padding: 3px 10px; border-radius: 6px; font-size: 12px; font-weight: 400; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
+    .btn-estop {
+      background: var(--danger); border-color: #991b1b; color: #fff;
+      font-weight: 700; letter-spacing: .04em; padding: 8px 20px;
+    }
+    .btn-estop:hover { background: #b91c1c; border-color: #7f1d1d; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .divider { width: 1px; align-self: stretch; min-height: 18px; background: var(--border); margin: 0 2px; }
+    input, select, textarea { font: inherit; color: inherit; }
+
+    /* ---- Page layout ---- */
+    main {
+      max-width: 1600px; margin: 0 auto; padding: 14px 16px 40px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px 16px;
+    }
+    .card h2 { font-size: 15px; font-weight: 650; }
+    .card > h2 { margin-bottom: 10px; }
+    .card-head {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      justify-content: space-between; margin-bottom: 10px;
+    }
+    .card-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .group-title {
+      margin: 14px 0 6px; font-size: 11px; font-weight: 600; color: var(--muted);
+      text-transform: uppercase; letter-spacing: .06em;
+    }
+    h2 + .group-title, .card-title + .group-title,
+    .drive .group-title, #navigation-legend .group-title { margin-top: 0; }
+    .help { color: var(--muted); font-size: 12px; margin-top: 8px; }
+    .note { color: var(--muted); font-size: 12px; font-weight: 400; }
+
+    .overview { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+    .side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    @media (min-width: 1100px) {
+      .overview { grid-template-columns: minmax(0, 1.7fr) minmax(380px, 1fr); }
+    }
+
+    /* ---- Map ---- */
+    .map-card { display: flex; flex-direction: column; gap: 10px; }
+    .map-card > .btn-row { justify-content: space-between; }
+    /* The map takes whatever height the status column next to it has. */
+    #map {
+      flex: 1; width: 100%; min-height: clamp(320px, 55vh, 640px);
+      border: 1px solid var(--border); border-radius: 8px; background: #e5e7eb;
+    }
+    .map-placeholder {
+      height: 100%; display: flex; align-items: center; justify-content: center;
+      padding: 20px; text-align: center; color: var(--muted);
+    }
+    #navigation-legend { border-top: 1px solid var(--border); padding-top: 10px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--label); }
+    .legend > span { display: inline-flex; align-items: center; gap: 6px; }
+    .key-dot { width: 12px; height: 12px; border-radius: 50%; }
+    .key-ring { width: 12px; height: 12px; border-radius: 50%; border: 2px solid; }
+    .key-line { width: 20px; height: 3px; }
+    .key-arrow {
+      width: 0; height: 0; border-left: 6px solid transparent;
+      border-right: 6px solid transparent; border-bottom: 12px solid;
+    }
+
+    /* ---- Label / value readouts ---- */
+    .stat-grid { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+    .stat { display: flex; flex-direction: column; min-width: 0; }
+    .stat.wide { grid-column: span 2; }
+    .stat-label { font-size: 12px; color: var(--muted); }
+    .stat-value { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .raw { margin-top: 12px; font-size: 12px; }
+    .raw summary { cursor: pointer; color: var(--muted); }
+    .raw pre {
+      margin: 6px 0 0; padding: 8px 10px; background: var(--bg); border-radius: 6px;
+      font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+
+    /* ---- Drive ---- */
+    .drive { display: flex; flex-wrap: wrap; gap: 14px 28px; }
+    .drive > div { flex: 1 1 200px; }
+    .dpad {
+      display: grid; gap: 6px; width: max-content;
+      grid-template-columns: repeat(3, minmax(64px, auto));
+      grid-template-areas: ". fwd ." "left . right" ". rev .";
+    }
+    .dpad .btn { padding: 9px 10px; }
+
+    /* ---- Motion failsafe banner (colors set by the script) ---- */
+    #failsafe-banner { padding: 12px 14px; border-radius: var(--radius); border: 2px solid var(--danger); background: #fef2f2; }
+    #failsafe-headline { color: var(--danger); }
+    #failsafe-detail { margin-top: 4px; color: #374151; }
+
+    /* ---- Detector charts ---- */
+    .audio-badge {
+      display: inline-block; padding: 2px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; background: #e5e7eb; color: #374151;
+    }
+    .audio-badge.signal { background: #dc2626; color: #fff; }
+    .audio-badge.quiet { background: #d1fae5; color: #065f46; }
+    .audio-badge.stale { background: #fef3c7; color: #92400e; }
+    .audio-badge.vacuum-on { background: #10b981; color: #fff; }
+    .audio-controls { display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--label); }
+    .audio-controls select, .audio-controls input[type="number"], .audio-controls input[type="text"] {
+      padding: 3px 6px; border: 1px solid var(--border-strong); border-radius: 6px; font-size: 12px; background: var(--card);
+    }
+    .audio-controls input[type="number"], .audio-controls input[type="text"] { width: 90px; }
+    .audio-controls input[type="range"] { width: 80px; vertical-align: middle; padding: 0; }
+    .chart { width: 100%; display: block; cursor: crosshair; touch-action: pan-y; }
+    #audio-chart, #spectrum-waterfall { height: 220px; }
+    #spectrum-line { height: 170px; margin-top: 6px; }
+    .audio-stats { display: flex; gap: 4px 18px; flex-wrap: wrap; font-size: 12px; margin-top: 8px; color: var(--label); }
+    .audio-stats span { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); }
+    .audio-stats #audio-stat-detections { color: #9333ea; }
+    .audio-stats #audio-stat-ferrous { color: #ea580c; }
+    .audio-stats .cursor-readout { color: var(--muted); }
+    .audio-legend { color: var(--muted); font-size: 12px; margin-top: 6px; }
+    .spectrum-readout { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--label); }
+    .spectrum-readout b { color: var(--text); }
+    .audio-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; margin: 0 3px 0 8px; }
+    .audio-swatch:first-child { margin-left: 0; }
+
+    /* ---- Logs ---- */
+    #logs {
+      display: block; width: 100%; height: 240px; resize: vertical; padding: 8px 10px;
+      border: 1px solid var(--border); border-radius: 8px; background: #f9fafb;
+      font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre;
+    }
+
+    /* ---- Settings ---- */
+    #config-filter {
+      width: min(260px, 100%); padding: 6px 10px;
+      border: 1px solid var(--border-strong); border-radius: 8px; background: var(--card);
+    }
+    .config-group { border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; }
+    .config-group > summary {
+      cursor: pointer; padding: 9px 12px; font-weight: 600; color: #374151;
+      border-radius: 8px; user-select: none;
+    }
+    .config-group > summary:hover { background: #f9fafb; }
+    .config-group[open] > summary { border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; }
+    .field-grid {
+      display: grid; gap: 14px 16px; padding: 12px;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    }
+    .field label { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 500; color: #374151; }
+    .field input, .field select {
+      width: 100%; padding: 7px 9px; border: 1px solid var(--border-strong);
+      border-radius: 6px; background: var(--card); font-variant-numeric: tabular-nums;
+    }
+    .field input:focus, .field select:focus, #config-filter:focus {
+      outline: 2px solid #bfdbfe; border-color: var(--accent);
+    }
+    .field small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.35; }
+    #config-no-match { padding: 6px 2px 12px; color: var(--muted); }
+    /* Stays at the bottom of the window while the settings are on screen. */
+    .apply-bar {
+      position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+      margin: 12px -16px -14px; padding: 10px 16px; background: var(--card);
+      border-top: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius);
+    }
+    .apply-bar .btn-primary { padding: 9px 20px; font-size: 15px; }
+
+    @media (max-width: 700px) {
+      .topbar { padding: 8px 10px; }
+      .topbar nav { display: none; }
+      /* Leave the row to the two pills and E-STOP. */
+      .topbar h1 { display: none; }
+      main { padding: 10px 10px 32px; gap: 10px; }
+      .overview, .side { gap: 10px; }
+      .card { padding: 12px; }
+      .apply-bar { margin: 12px -12px -12px; padding: 10px 12px; }
+      .btn { padding: 9px 12px; }
+      .btn-sm { padding: 6px 10px; }
+      .field-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>Metal Detecting Bot</h1>
+    <span id="robot-status" class="pill pill-bad">Disconnected</span>
+    <span id="robot-state" class="pill" title="What the robot is doing right now">state unknown</span>
+    <nav>
+      <a href="#overview">Map</a>
+      <a href="#audio-panel">Detector</a>
+      <a href="#track-monitor">Track</a>
+      <a href="#log-panel">Logs</a>
+      <a href="#config">Config</a>
+    </nav>
+    <span class="spacer"></span>
+    <button class="btn btn-estop" onclick="estop()">E-STOP</button>
+  </header>
+
+  <main>
+    <!-- Motion failsafe. Hidden while motion is allowed and nothing is
+         faulting, so it only appears when it has something to say. -->
+    <div id="failsafe-banner" style="display: none;">
+      <strong id="failsafe-headline"></strong>
+      <div id="failsafe-detail"></div>
+    </div>
+
+    <div class="overview" id="overview">
+      <section class="card map-card">
+        <div class="btn-row">
+          <div class="btn-row">
+            <button class="btn" onclick="sendPolygonPoints()">Submit Search Area</button>
+            <button class="btn" onclick="resetPolygon()">Reset Search Area</button>
+            <button class="btn btn-primary" onclick="start_search()">Start Search</button>
+          </div>
+          <div class="btn-row">
+            <button class="btn" onclick="zero_heading()" title="Point the robot at true north, then press: sets and saves Heading Correction so the heading reads north">Zero Heading</button>
+            <button class="btn" onclick="clear_motion_latch()">Clear Motion Latch</button>
+            <button class="btn" id="navigation-debug-toggle" onclick="toggle_navigation_debug()">Navigation Debug</button>
+          </div>
+        </div>
+        <p class="note" id="hint">Click the map to add corners of the search area. Clicking the red marker (the first corner) closes it.</p>
+
+        <!-- The map fills this box; its height follows the column beside it. -->
+        <div id="map"><div class="map-placeholder">The map loads once a Google Maps API key is saved in Robot Configuration.</div></div>
+
+        <!-- Navigation debug: map legend plus live numbers. Shown by the
+             Navigation Debug button. -->
+        <div id="navigation-legend" hidden>
+          <div class="group-title">Navigation debug</div>
+          <div class="legend">
+            <span><i class="key-dot" style="background: #3b82f6;"></i>Current Waypoint</span>
+            <span><i class="key-dot" style="background: #10b981;"></i>Closest Point on Path</span>
+            <span><i class="key-line" style="background: #f59e0b;"></i>Target Angle Line</span>
+            <span><i class="key-ring" style="color: #3b82f6; background: rgba(59, 130, 246, 0.1);"></i>Waypoint Reach Distance</span>
+            <span><i class="key-arrow" style="color: #ef4444;"></i>Robot Heading Arrow</span>
+            <span><i class="key-arrow" style="color: #3b82f6;"></i>Target Angle Arrow</span>
+            <span><i class="key-line" style="background: #dc2626; height: 2px;"></i>Cross-track Error Line</span>
+            <span><i class="key-dot" style="background: #8b5cf6;"></i>ENU Origin Point</span>
+            <span><i class="key-ring" style="color: #f97316; background: rgba(249, 115, 22, 0.1);"></i>GPS Uncertainty Circle</span>
+          </div>
+          <div class="stat-grid" id="navigation-status" style="margin-top: 12px;"></div>
+        </div>
+      </section>
+
+      <div class="side">
+        <section class="card" id="drive">
+          <h2>Drive</h2>
+          <div class="drive">
+            <div>
+              <div class="group-title">Robot state</div>
+              <div class="btn-row">
+                <button class="btn" data-state-btn="STOPPED" onclick="set_robot_state('STOPPED')">Stopped</button>
+                <button class="btn" data-state-btn="SETUP" onclick="set_robot_state('SETUP')">Setup</button>
+                <button class="btn" data-state-btn="SCANNING" onclick="set_robot_state('SCANNING')">Scanning</button>
+                <button class="btn" data-state-btn="BACKUP" onclick="set_robot_state('BACKUP')">Backup</button>
+                <button class="btn" data-state-btn="WAGGLE_LEFT" onclick="set_robot_state('WAGGLE_LEFT')">Waggle &amp; Creep</button>
+              </div>
+              <p class="help">Manually change the robot's operational state. The highlighted button is the state it is in now.</p>
+            </div>
+            <div>
+              <div class="group-title">Manual jog</div>
+              <div class="dpad">
+                <button class="btn" style="grid-area: fwd;" data-state-btn="MANUAL_FORWARD" onclick="set_robot_state('MANUAL_FORWARD')">&uarr; Forward</button>
+                <button class="btn" style="grid-area: left;" data-state-btn="MANUAL_LEFT" onclick="set_robot_state('MANUAL_LEFT')">&larr; Left</button>
+                <button class="btn" style="grid-area: right;" data-state-btn="MANUAL_RIGHT" onclick="set_robot_state('MANUAL_RIGHT')">Right &rarr;</button>
+                <button class="btn" style="grid-area: rev;" data-state-btn="MANUAL_BACKWARD" onclick="set_robot_state('MANUAL_BACKWARD')">&darr; Reverse</button>
+              </div>
+              <p class="help">Each jog is a fixed move, not a hold: Forward and Reverse drive "Manual Drive Distance" meters, Left and Right rotate "Manual Turn Angle" degrees. Both are set in Robot Configuration.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Filled from on_set_robot_position. -->
+        <section class="card" id="status">
+          <h2>Status</h2>
+
+          <div class="group-title">Health</div>
+          <div class="stat-grid">
+            <div class="stat wide"><span class="stat-label">Metal detector</span><span class="stat-value" id="audio-status">N/A</span></div>
+            <div class="stat"><span class="stat-label">Motor dead-man</span><span class="stat-value" id="deadman-trips">N/A</span></div>
+            <div class="stat" title="Time since the Arduino last saw a fresh GPS fix. Red past 2 s."><span class="stat-label">GPS age</span><span class="stat-value" id="pvt-age">N/A</span></div>
+            <div class="stat" title="Time since the IMU last reported. Red past 2 s."><span class="stat-label">IMU age</span><span class="stat-value" id="imu-age">N/A</span></div>
+            <div class="stat"><span class="stat-label">Mag calibration</span><span class="stat-value" id="mag-calibration-status">N/A</span></div>
+          </div>
+
+          <div class="group-title">Position</div>
+          <div class="stat-grid">
+            <div class="stat wide"><span class="stat-label">GPS position</span><span class="stat-value" id="robot-position">N/A</span></div>
+            <div class="stat"><span class="stat-label">Accuracy</span><span class="stat-value" id="status-rtk-accuracy">N/A</span></div>
+            <div class="stat wide"><span class="stat-label">ENU position</span><span class="stat-value" id="robot-enu-position">N/A</span></div>
+            <div class="stat"><span class="stat-label">ENU heading</span><span class="stat-value" id="robot-heading">N/A</span></div>
+          </div>
+
+          <div class="group-title">GNSS</div>
+          <div class="stat-grid">
+            <div class="stat"><span class="stat-label">Fix type</span><span class="stat-value" id="rtk-status">N/A</span></div>
+            <div class="stat wide"><span class="stat-label">RTK carrier</span><span class="stat-value" id="rtk-carrier">N/A</span></div>
+            <div class="stat"><span class="stat-label">Satellites</span><span class="stat-value" id="satellite-count">N/A</span></div>
+            <div class="stat"><span class="stat-label">Signal strength</span><span class="stat-value" id="status-signal-strength">N/A</span></div>
+            <div class="stat"><span class="stat-label">PDOP</span><span class="stat-value" id="pdop">N/A</span></div>
+            <div class="stat"><span class="stat-label">HDOP</span><span class="stat-value" id="hdop">N/A</span></div>
+            <div class="stat"><span class="stat-label">VDOP</span><span class="stat-value" id="vdop">N/A</span></div>
+            <div class="stat" title="Time between GPS fixes as seen by the Python side"><span class="stat-label">GPS update &Delta;</span><span class="stat-value" id="gps-update-interval">N/A</span></div>
+            <div class="stat"><span class="stat-label">PVT count</span><span class="stat-value" id="pvt-count">N/A</span></div>
+            <div class="stat" title="Arduino-side gap between GPS fixes: last / longest seen"><span class="stat-label">PVT gap (last / max)</span><span class="stat-value" id="pvt-gap">N/A</span></div>
+          </div>
+          <details class="raw">
+            <summary>Raw GNSS info</summary>
+            <pre id="gnss_info">N/A</pre>
+          </details>
+        </section>
+      </div>
+    </div>
+
+    <!-- Live metal-detector audio levels. Fed by on_audio_levels from
+         python/audio_telemetry.py: the loudest chunk level in each 50 ms bin,
+         streamed at 10 Hz, with the last 3 minutes replayed on connect.
+         Listen plays the raw audio itself (on_audio_stream, python/audio_stream.py). -->
+    <section class="card" id="audio-panel">
+      <div class="card-head">
+        <div class="card-title">
+          <h2>Metal Detector Audio</h2>
+          <span id="audio-signal-badge" class="audio-badge">no data</span>
+          <span id="audio-vacuum-badge" class="audio-badge">vacuum off</span>
+          <span id="audio-state" class="note"></span>
+        </div>
+        <div class="audio-controls">
+          <label>Window
+            <select id="audio-window">
+              <option value="30">30 s</option>
+              <option value="60" selected>1 min</option>
+              <option value="180">3 min</option>
+              <option value="600">10 min</option>
+            </select>
+          </label>
+          <label>Scale
+            <select id="audio-scale">
+              <option value="linear">Linear</option>
+              <option value="log">Log</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-sm" id="audio-pause">Pause</button>
+          <button type="button" class="btn btn-sm" id="audio-listen"
+                  title="Stream the detector's raw audio from the robot and play it here">Listen</button>
+          <label title="Playback volume for Listen (1x = the mic's own level)">Vol
+            <input type="range" id="audio-volume" min="0" max="8" step="0.25" value="1">
+            <span id="audio-volume-label" style="font-variant-numeric: tabular-nums;">1x</span>
+          </label>
+          <label title="Click the chart to fill this in, then Set to apply and save it on the robot">Threshold
+            <input type="number" id="audio-threshold-quick" min="0" step="100">
+          </label>
+          <button type="button" class="btn btn-sm" id="audio-threshold-set">Set</button>
+        </div>
+      </div>
+      <canvas id="audio-chart" class="chart"></canvas>
+      <div class="audio-stats">
+        <div title="Median level over the visible window: the background noise">Noise floor: <span id="audio-stat-median">-</span></div>
+        <div title="95% of bins in the window are at or below this">95th pct: <span id="audio-stat-p95">-</span></div>
+        <div title="99% of bins in the window are at or below this">99th pct: <span id="audio-stat-p99">-</span></div>
+        <div>Max: <span id="audio-stat-max">-</span></div>
+        <div title="Share of the window above the threshold in force at the time">Above threshold: <span id="audio-stat-above">-</span></div>
+        <div title="Separate rises above threshold in the window">Crossings: <span id="audio-stat-crossings">-</span></div>
+        <div title="Detections the robot registered in the window (debounced crossings, the purple marks)">Detections: <span id="audio-stat-detections">-</span></div>
+        <div title="Times the detector played its low (iron) tone and the robot ignored it (Detect Metals: non-ferrous only; the orange marks)">Ferrous ignored: <span id="audio-stat-ferrous">-</span></div>
+        <div id="audio-cursor" class="cursor-readout"></div>
+      </div>
+      <div class="audio-legend">
+        <span class="audio-swatch" style="background: #2563eb;"></span>level
+        <span class="audio-swatch" style="background: #dc2626;"></span>above threshold / threshold
+        <span class="audio-swatch" style="background: #fde7c7;"></span>backup / waggle / creep
+        <span class="audio-swatch" style="background: #10b981;"></span>vacuum on
+        <span class="audio-swatch" style="background: #93c5fd;"></span>scanning, detector live
+        <span class="audio-swatch" style="background: #9ca3af;"></span>scanning, cooldown (hits ignored)
+        <span class="audio-swatch" style="background: #9333ea;"></span>detection (robot heard a beep)
+        <span class="audio-swatch" style="background: #ea580c;"></span>ferrous tone, ignored
+      </div>
+    </section>
+
+    <!-- Frequency view of the detector audio. Fed by on_audio_spectrum from
+         python/audio_telemetry.py: one FFT power spectrum per mic chunk
+         (python/audio_spectrum.py), one byte per frequency bin, last 30 s
+         replayed on connect. For finding the beep's pitch and telling it apart
+         from motor noise, which the level chart above cannot. -->
+    <section class="card" id="spectrum-panel">
+      <div class="card-head">
+        <div class="card-title">
+          <h2>Detector Spectrum</h2>
+          <span class="spectrum-readout" title="The strongest frequency in the newest spectrum (below 50 Hz ignored)">Loudest now: <b id="spectrum-peak-now">-</b></span>
+          <span class="spectrum-readout" title="The strongest frequency in the peak-hold trace since it was last cleared">Peak hold: <b id="spectrum-peak-hold">-</b></span>
+        </div>
+        <div class="audio-controls">
+          <label>Window
+            <select id="spectrum-window">
+              <option value="10">10 s</option>
+              <option value="30" selected>30 s</option>
+              <option value="60">1 min</option>
+            </select>
+          </label>
+          <label>Up to
+            <select id="spectrum-max-freq">
+              <option value="1000">1 kHz</option>
+              <option value="2000">2 kHz</option>
+              <option value="4000" selected>4 kHz</option>
+              <option value="8000">8 kHz</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-sm" id="spectrum-pause">Pause</button>
+          <button type="button" class="btn btn-sm" id="spectrum-clear-peak"
+                  title="Restart the red peak-hold trace from now">Clear peak</button>
+          <label title="Optional tag added to the saved file name, e.g. motors-on or beep-coin">Clip
+            <input type="text" id="spectrum-clip-label" placeholder="label" maxlength="40">
+          </label>
+          <button type="button" class="btn btn-sm" id="spectrum-save-clip"
+                  title="Save the last 30 s of raw detector audio as a WAV on the robot, for offline analysis">Save last 30 s</button>
+        </div>
+      </div>
+      <canvas id="spectrum-waterfall" class="chart"></canvas>
+      <canvas id="spectrum-line" class="chart"></canvas>
+      <div class="audio-stats">
+        <div id="spectrum-cursor" class="cursor-readout">Hover for frequency; click to mark one.</div>
+        <div id="spectrum-clip-status" class="cursor-readout"></div>
+      </div>
+      <div class="audio-legend">
+        Waterfall: time left to right, frequency bottom to top, brighter = louder (color range follows the window);
+        <span class="audio-swatch" style="background: #9333ea;"></span>detection,
+        <span class="audio-swatch" style="background: #ea580c;"></span>ferrous, ignored.
+        Line: <span class="audio-swatch" style="background: #2563eb;"></span>now
+        <span class="audio-swatch" style="background: #dc2626;"></span>peak hold
+        <span class="audio-swatch" style="background: #9ca3af;"></span>window average
+      </div>
+    </section>
+
+    <!-- Heading bias and cross-track monitor. Measurement only: nothing here
+         changes how the robot steers. Filled from on_set_robot_position (the
+         hb_* and xt_* fields, see python/track_monitor.py). -->
+    <section class="card" id="track-monitor">
+      <div class="card-title" style="margin-bottom: 10px;">
+        <h2>Heading &amp; Track Monitor</h2>
+        <span class="note">(measurement only, no corrections)</span>
+      </div>
+      <div class="group-title">Heading bias</div>
+      <div class="stat-grid">
+        <div class="stat"><span class="stat-label">Status</span><span class="stat-value" id="hb-status">N/A</span></div>
+        <div class="stat" title="Running median of IMU heading minus GNSS course, compass convention (+ = IMU reads clockwise of travel). +- is the median absolute deviation.">
+          <span class="stat-label">Bias (median)</span><span class="stat-value" id="hb-bias">N/A</span></div>
+        <div class="stat" title="Course samples in the median window / accepted since the last reset">
+          <span class="stat-label">Samples</span><span class="stat-value" id="hb-count">N/A</span></div>
+        <div class="stat wide" title="The most recent course sample: IMU heading minus course over ground, and the course (true, 0 = north)">
+          <span class="stat-label">Last sample</span><span class="stat-value" id="hb-last">N/A</span></div>
+        <div class="stat wide" title="heading_correction_deg minus the measured bias. Display only - not applied.">
+          <span class="stat-label">Would cancel at heading_correction_deg</span><span class="stat-value" id="hb-implied">N/A</span></div>
+      </div>
+      <div class="group-title">Cross-track</div>
+      <div class="stat-grid">
+        <div class="stat"><span class="stat-label">Status</span><span class="stat-value" id="xt-status">N/A</span></div>
+        <div class="stat" title="Signed distance from the line through the previous and current waypoint, + = left of travel">
+          <span class="stat-label">Now</span><span class="stat-value" id="xt-now">N/A</span></div>
+        <div class="stat wide" title="Over straight runs of the lane only, excluding the segment just after a turn">
+          <span class="stat-label">Recent RMS / max</span><span class="stat-value" id="xt-stats">N/A</span></div>
+      </div>
+    </section>
+
+    <section class="card" id="log-panel">
+      <div class="card-head">
+        <h2>Logs</h2>
+        <div id="log-level-controls" class="audio-controls">
+          <span>Web UI log level:</span>
+          <button type="button" class="btn btn-sm log-level-btn" data-level="DEBUG" onclick="setLogLevel('DEBUG')">DEBUG</button>
+          <button type="button" class="btn btn-sm log-level-btn" data-level="INFO" onclick="setLogLevel('INFO')">INFO</button>
+          <button type="button" class="btn btn-sm log-level-btn" data-level="WARNING" onclick="setLogLevel('WARNING')">WARNING</button>
+          <button type="button" class="btn btn-sm log-level-btn" data-level="ERROR" onclick="setLogLevel('ERROR')">ERROR</button>
+          <span class="divider"></span>
+          <button type="button" class="btn btn-sm" onclick="clearLogs()" title="Empty this box. Nothing changes on the robot.">Clear</button>
+        </div>
+      </div>
+      <textarea id="logs" readonly spellcheck="false"></textarea>
+    </section>
+
+    <section class="card" id="config">
+      <div class="card-head">
+        <h2>Robot Configuration</h2>
+        <!-- autocomplete off: a browser that restores this box's text on
+             reload fires no input event, leaving a filter that shows as set
+             but is not applied. -->
+        <input type="search" id="config-filter" placeholder="Filter settings..." aria-label="Filter settings" autocomplete="off">
+      </div>
+
+      <!-- Lawnmower Algorithm Parameters -->
+      <details class="config-group" open>
+        <summary>Lawnmower Algorithm</summary>
+        <div class="field-grid">
+          <div class="field">
+            <label for="spacing_m">Stripe Spacing (m)</label>
+            <input type="number" id="spacing_m" name="spacing_m" min="0.05" max="100" step="0.1">
+          </div>
+          <div class="field">
+            <label for="sweep_angle_deg">Sweep Angle (degrees)</label>
+            <input type="number" id="sweep_angle_deg" name="sweep_angle_deg" min="0" max="360" step="1">
+          </div>
+          <div class="field">
+            <label for="heading_correction_deg">Heading Correction (degrees)</label>
+            <input type="number" id="heading_correction_deg" name="heading_correction_deg" min="-180" max="180" step="any">
+            <small>Added to the IMU heading. If the arrow points 90&deg; right of true, enter -90. Zero Heading sets and saves this: point the robot at true north first.</small>
+          </div>
+          <div class="field">
+            <label for="magnetic_declination_deg">Magnetic Declination (degrees, east +)</label>
+            <input type="number" id="magnetic_declination_deg" name="magnetic_declination_deg" min="-30" max="30" step="0.1">
+            <small>Turns the IMU's magnetic heading into true north to match GPS. About 7.6 in Golden, 7.5 in Denver.</small>
+          </div>
+          <div class="field">
+            <label for="waypoint_interval_m">Waypoint Interval (m)</label>
+            <input type="number" id="waypoint_interval_m" name="waypoint_interval_m" min="0.1" max="100" step="0.1">
+          </div>
+        </div>
+      </details>
+
+      <!-- Sequential Waypoint Controller Parameters -->
+      <details class="config-group" open>
+        <summary>Waypoint Controller</summary>
+        <div class="field-grid">
+          <div class="field">
+            <label for="waypoint_reach_distance">Reach Distance (m)</label>
+            <input type="number" id="waypoint_reach_distance" name="waypoint_reach_distance" min="0.1" max="10" step="0.1">
+          </div>
+          <div class="field">
+            <label for="max_linear_velocity">Max Linear Velocity (m/s)</label>
+            <input type="number" id="max_linear_velocity" name="max_linear_velocity" min="0.1" max="5" step="0.1">
+          </div>
+          <div class="field">
+            <label for="max_angular_velocity">Max Angular Velocity (rad/s)</label>
+            <input type="number" id="max_angular_velocity" name="max_angular_velocity" min="0.1" max="5" step="0.1">
+          </div>
+          <div class="field">
+            <label for="track_width">Track Width (m)</label>
+            <input type="number" id="track_width" name="track_width" min="0.1" max="2" step="0.001">
+          </div>
+          <div class="field">
+            <label for="cross_track_gain">Cross-track Gain</label>
+            <input type="number" id="cross_track_gain" name="cross_track_gain" min="0.1" max="10" step="0.1">
+          </div>
+        </div>
+      </details>
+
+      <!-- System Parameters -->
+      <details class="config-group" open>
+        <summary>System</summary>
+        <div class="field-grid">
+          <div class="field">
+            <label for="desired_velocity">Desired Velocity (m/s)</label>
+            <input type="number" id="desired_velocity" name="desired_velocity" min="0" max="5" step="0.1">
+          </div>
+          <div class="field">
+            <label for="audio_detection_mode">Metal Detection</label>
+            <select id="audio_detection_mode" name="audio_detection_mode"
+                    title="Beep tone: the detector's beep frequencies stand out (ignores motor noise). Loudness: the loudest sample (motor noise false-triggers it).">
+              <option value="beep">Beep tone</option>
+              <option value="peak">Loudness</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="detect_metals">Detect Metals</label>
+            <select id="detect_metals" name="detect_metals"
+                    title="Beep tone mode only. Non-ferrous: ignore the detector's low (iron) tone, so the robot does not stop and vacuum for buried iron. All: count both tones.">
+              <option value="non_ferrous">Non-ferrous only</option>
+              <option value="all">All metals</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="ferrous_lockout_s"
+                   title="Non-ferrous only: a high-tone sound that starts this soon after an iron sound is the iron's, not a coin. Iron sometimes plays the high tone briefly right after the low one. A coin this close after iron is skipped.">Ferrous Lockout (s)</label>
+            <input type="number" id="ferrous_lockout_s" name="ferrous_lockout_s" min="0" max="5" step="0.25">
+          </div>
+          <div class="field">
+            <label for="ferrous_tone_margin_db"
+                   title="Non-ferrous only: a moment of sound counts as the low (iron) tone when the detector's high (coin) tone beats it by this many dB or less. 0 = whichever tone is stronger wins. Raise it to reject more borderline targets as iron; lower it (negative) to keep them.">Ferrous Tone Margin (dB)</label>
+            <input type="number" id="ferrous_tone_margin_db" name="ferrous_tone_margin_db" min="-20" max="20" step="1">
+          </div>
+          <div class="field">
+            <label for="coin_min_tone_s"
+                   title="Non-ferrous only: how much high (coin) tone a sound needs to count as a coin. Shorter sounds are blips. 0.2 s got every coin on 2026-12-09, including driving over one.">Coin Min Tone (s)</label>
+            <input type="number" id="coin_min_tone_s" name="coin_min_tone_s" min="0" max="2" step="0.05">
+          </div>
+          <div class="field">
+            <label for="iron_min_tone_s"
+                   title="Non-ferrous only: how much low (iron) tone a mostly-iron sound needs before it starts the Ferrous Lockout.">Iron Min Tone (s)</label>
+            <input type="number" id="iron_min_tone_s" name="iron_min_tone_s" min="0" max="2" step="0.05">
+          </div>
+          <div class="field">
+            <label for="tone_event_gap_s"
+                   title="Non-ferrous only: how much quiet ends a sound. The robot decides coin or iron when the sound ends, so this is also the delay before it reacts.">Sound Gap (s)</label>
+            <input type="number" id="tone_event_gap_s" name="tone_event_gap_s" min="0" max="2" step="0.05">
+          </div>
+          <div class="field">
+            <label for="beep_threshold_db">Beep Threshold (dB, beep tone mode)</label>
+            <input type="number" id="beep_threshold_db" name="beep_threshold_db" min="0" step="0.5">
+          </div>
+          <div class="field">
+            <label for="detection_min_chunks"
+                   title="Loudness mode and Detect Metals = All only: how many audio chunks in a row (~125 ms each) must be above the threshold before it counts as a detection. 2 ignores the detector's short blips.">Detection Min Chunks</label>
+            <input type="number" id="detection_min_chunks" name="detection_min_chunks" min="1" max="10" step="1">
+          </div>
+          <div class="field">
+            <label for="detection_debounce_s"
+                   title="Minimum time between a detection starting and ending, and before the next one can start.">Detection Debounce (s)</label>
+            <input type="number" id="detection_debounce_s" name="detection_debounce_s" min="0" max="5" step="0.05">
+          </div>
+          <div class="field">
+            <label for="audio_threshold">Audio Threshold (loudness mode)</label>
+            <input type="number" id="audio_threshold" name="audio_threshold" min="0" step="100">
+          </div>
+          <div class="field">
+            <label for="google_maps_api_key">Google Maps API Key</label>
+            <input type="password" id="google_maps_api_key" name="google_maps_api_key">
+          </div>
+        </div>
+      </details>
+
+      <!-- Waggle and Creep Parameters -->
+      <details class="config-group" open>
+        <summary>Waggle and Creep</summary>
+        <div class="field-grid">
+          <div class="field">
+            <label for="max_waggle_count">Max Waggle Count</label>
+            <input type="number" id="max_waggle_count" name="max_waggle_count" min="0" max="10" step="1">
+          </div>
+          <div class="field">
+            <label for="waggle_amplitude_deg">Waggle Amplitude (Deg)</label>
+            <input type="number" id="waggle_amplitude_deg" name="waggle_amplitude_deg" min="0" step="0.1">
+          </div>
+          <div class="field">
+            <label for="creep_distance_m">Creep Distance (m)</label>
+            <input type="number" id="creep_distance_m" name="creep_distance_m" min="0" step="0.05">
+          </div>
+          <div class="field">
+            <label for="backup_distance_m">Backup Distance (m)</label>
+            <input type="number" id="backup_distance_m" name="backup_distance_m">
+          </div>
+          <div class="field">
+            <label for="detection_cooldown_s">Detection Cooldown (s)</label>
+            <input type="number" id="detection_cooldown_s" name="detection_cooldown_s" min="0" step="0.5">
+            <small>Default 5. After a search ends, ignore the detector this long so the bot drives clear (about a metre at 0.2 m/s) of a target it could not pick up. 0 = re-search it as soon as the coil crosses it again.</small>
+          </div>
+        </div>
+      </details>
+
+      <!-- PID Driver Parameters -->
+      <details class="config-group">
+        <summary>PID Driver</summary>
+        <div class="field-grid">
+          <div class="field">
+            <label for="dt_max">PID Delta Time Max (s)</label>
+            <input type="number" id="dt_max" name="dt_max">
+          </div>
+          <div class="field">
+            <label for="wheel_diameter">Wheel Diameter (m)</label>
+            <input type="number" id="wheel_diameter" name="wheel_diameter" min="0.001" step="0.001">
+          </div>
+          <div class="field">
+            <label for="tachometer_calibration">Tachometer Calibration Constant (default 90)</label>
+            <input type="number" id="tachometer_calibration" name="tachometer_calibration" min="1" step="1">
+          </div>
+        </div>
+      </details>
+
+      <!-- Set Speed Driver Parameters -->
+      <details class="config-group">
+        <summary>Set Speed Driver</summary>
+        <div class="field-grid">
+          <div class="field">
+            <label for="manual_drive_distance">Manual Drive Distance (m)</label>
+            <input type="number" id="manual_drive_distance" name="manual_drive_distance">
+          </div>
+          <div class="field">
+            <label for="manual_turn_angle">Manual Turn Angle (deg)</label>
+            <input type="number" id="manual_turn_angle" name="manual_turn_angle">
+          </div>
+          <div class="field">
+            <label for="LEFT_CONSTANT_A">Left Constant A</label>
+            <input type="number" id="LEFT_CONSTANT_A" name="LEFT_CONSTANT_A">
+          </div>
+          <div class="field">
+            <label for="LEFT_CONSTANT_B">Left Constant B</label>
+            <input type="number" id="LEFT_CONSTANT_B" name="LEFT_CONSTANT_B">
+          </div>
+          <div class="field">
+            <label for="RIGHT_CONSTANT_A">RIGHT Constant A</label>
+            <input type="number" id="RIGHT_CONSTANT_A" name="RIGHT_CONSTANT_A">
+          </div>
+          <div class="field">
+            <label for="RIGHT_CONSTANT_B">RIGHT Constant B</label>
+            <input type="number" id="RIGHT_CONSTANT_B" name="RIGHT_CONSTANT_B">
+          </div>
+        </div>
+      </details>
+
+      <!-- Motion Failsafe Parameters -->
+      <details class="config-group">
+        <summary>Motion Failsafe</summary>
+        <div class="field-grid">
+          <div class="field">
+            <label for="failsafe_enabled">Failsafe Enabled</label>
+            <select id="failsafe_enabled" name="failsafe_enabled">
+              <option value="1">Enabled</option>
+              <option value="0">Disabled</option>
+            </select>
+            <small>Master switch. Disabled turns off every check below.</small>
+          </div>
+          <div class="field">
+            <label for="failsafe_max_pos_err_m">Max Position Error (m)</label>
+            <input type="number" step="0.01" id="failsafe_max_pos_err_m" name="failsafe_max_pos_err_m">
+            <small>Default 0.50, matching the stripe spacing. The receiver plateaus near 0.45 m without a nearby RTK base; raise this if the bot keeps pausing on "accuracy".</small>
+          </div>
+          <div class="field">
+            <label for="failsafe_pose_grace_s">Pose Grace (s)</label>
+            <input type="number" step="0.1" id="failsafe_pose_grace_s" name="failsafe_pose_grace_s">
+            <small>How long a bad pose is tolerated.</small>
+          </div>
+          <div class="field">
+            <label for="failsafe_fix_grace_s">Fix Type Grace (s)</label>
+            <input type="number" step="0.1" id="failsafe_fix_grace_s" name="failsafe_fix_grace_s">
+            <small>How long a bad fix type is tolerated.</small>
+          </div>
+          <div class="field">
+            <label for="failsafe_acc_grace_s">Accuracy Grace (s)</label>
+            <input type="number" step="0.1" id="failsafe_acc_grace_s" name="failsafe_acc_grace_s">
+            <small>How long poor accuracy is tolerated.</small>
+          </div>
+          <div class="field">
+            <label for="failsafe_gnss_stale_ms">GNSS Stale Threshold (ms)</label>
+            <input type="number" step="10" id="failsafe_gnss_stale_ms" name="failsafe_gnss_stale_ms">
+            <small>PVT age that counts as stale.</small>
+          </div>
+          <div class="field">
+            <label for="failsafe_stale_grace_s">Stale Grace (s)</label>
+            <input type="number" step="0.1" id="failsafe_stale_grace_s" name="failsafe_stale_grace_s">
+            <small>How long stale GNSS is tolerated.</small>
+          </div>
+        </div>
+      </details>
+
+      <!-- PID Linear Driver Parameters -->
+      <details class="config-group">
+        <summary>PID Linear Driver</summary>
+        <div class="field-grid">
+          <div class="field">
+            <label for="linear_kp">Linear Kp</label>
+            <input type="number" id="linear_kp" name="linear_kp">
+          </div>
+          <div class="field">
+            <label for="linear_ki">Linear Ki</label>
+            <input type="number" id="linear_ki" name="linear_ki">
+          </div>
+          <div class="field">
+            <label for="linear_kd">Linear Kd</label>
+            <input type="number" id="linear_kd" name="linear_kd">
+          </div>
+
+          <div class="field">
+            <label for="linear_v_max">Linear V_max</label>
+            <input type="number" id="linear_v_max" name="linear_v_max">
+          </div>
+          <div class="field">
+            <label for="linear_v_min">Linear V_min</label>
+            <input type="number" id="linear_v_min" name="linear_v_min">
+          </div>
+          <div class="field">
+            <label for="linear_a_max">Linear A_max</label>
+            <input type="number" id="linear_a_max" name="linear_a_max">
+          </div>
+          <div class="field">
+            <label for="linear_v_i_max">Linear V_I_max</label>
+            <input type="number" id="linear_v_i_max" name="linear_v_i_max">
+          </div>
+          <div class="field">
+            <label for="linear_k_sync">Linear K_sync</label>
+            <input type="number" id="linear_k_sync" name="linear_k_sync">
+          </div>
+
+          <div class="field">
+            <label for="linear_max_correction">Linear Max Correction</label>
+            <input type="number" id="linear_max_correction" name="linear_max_correction">
+          </div>
+          <div class="field">
+            <label for="linear_sync_deadband">Linear Sync Deadband (m)</label>
+            <input type="number" id="linear_sync_deadband" name="linear_sync_deadband">
+          </div>
+          <div class="field">
+            <label for="linear_k_yaw">Linear K_yaw (m/s per rad)</label>
+            <input type="number" id="linear_k_yaw" name="linear_k_yaw">
+          </div>
+          <div class="field">
+            <label for="linear_kd_yaw">Linear Kd_yaw (m/s per rad/s)</label>
+            <input type="number" id="linear_kd_yaw" name="linear_kd_yaw">
+          </div>
+          <div class="field">
+            <label for="linear_max_yaw_correction">Linear Max Yaw Correction (m/s)</label>
+            <input type="number" id="linear_max_yaw_correction" name="linear_max_yaw_correction">
+          </div>
+          <div class="field">
+            <label for="linear_deadband_abs">Linear ABS Deadband</label>
+            <input type="number" id="linear_deadband_abs" name="linear_deadband_abs">
+          </div>
+          <div class="field">
+            <label for="linear_deadband_pct">Linear PCT Deadband</label>
+            <input type="number" id="linear_deadband_pct" name="linear_deadband_pct">
+          </div>
+          <div class="field">
+            <label for="linear_timeout_s">Linear Timeout (s)</label>
+            <input type="number" id="linear_timeout_s" name="linear_timeout_s" min="0" step="0.5">
+            <small>Default 30. A drive still not at its target after this long is stuck: motors stop, robot parks in STOPPED. Keep it well clear of a normal maneuver - with this bot's tuning a 0.4 m backup or 0.5 m jog takes 5-15 s. 0 disables.</small>
+          </div>
+        </div>
+      </details>
+
+      <!-- PID Rotation Driver Parameters -->
+      <details class="config-group">
+        <summary>PID Rotation Driver</summary>
+        <div class="field-grid">
+          <div class="field">
+            <label for="rot_kp">Rotation Kp</label>
+            <input type="number" id="rot_kp" name="rot_kp">
+          </div>
+          <div class="field">
+            <label for="rot_ki">Rotation Ki</label>
+            <input type="number" id="rot_ki" name="rot_ki">
+          </div>
+          <div class="field">
+            <label for="rot_kd">Rotation Kd</label>
+            <input type="number" id="rot_kd" name="rot_kd">
+          </div>
+
+          <div class="field">
+            <label for="rot_w_max">Rotation W_max</label>
+            <input type="number" id="rot_w_max" name="rot_w_max">
+          </div>
+          <div class="field">
+            <label for="rot_w_min">Rotation W_min</label>
+            <input type="number" id="rot_w_min" name="rot_w_min">
+          </div>
+          <div class="field">
+            <label for="rot_alpha_max">Rotation A_max</label>
+            <input type="number" id="rot_alpha_max" name="rot_alpha_max">
+          </div>
+          <div class="field">
+            <label for="rot_w_i_max">Rotation W_I_max</label>
+            <input type="number" id="rot_w_i_max" name="rot_w_i_max">
+          </div>
+          <div class="field">
+            <label for="rot_deadband_abs">Rotation ABS Deadband</label>
+            <input type="number" id="rot_deadband_abs" name="rot_deadband_abs">
+          </div>
+          <div class="field">
+            <label for="rot_deadband_pct">Rotation PCT Deadband</label>
+            <input type="number" id="rot_deadband_pct" name="rot_deadband_pct">
+          </div>
+          <div class="field">
+            <label for="rot_timeout_s">Rotation Timeout (s)</label>
+            <input type="number" id="rot_timeout_s" name="rot_timeout_s" min="0" step="0.5">
+            <small>Default 30. A turn still not at its heading after this long (frozen IMU) stops instead of spinning. Keep it well clear of a normal waggle, which takes several seconds at this bot's rotation gains. 0 disables.</small>
+          </div>
+        </div>
+      </details>
+
+      <p id="config-no-match" hidden>No setting matches that filter.</p>
+      <div class="apply-bar">
+        <button class="btn btn-primary" onclick="submit_unified_parameters()">Apply All Parameters</button>
+        <span class="note" id="apply-status">Applies every setting above and saves it on the robot.</span>
+      </div>
+    </section>
+  </main>
+
+  <script src="./socket.io.min.js"></script>
+
+  <script>
+  let map, polyline, polygon, firstHandle, displayLine
+  let pathListeners = [];
+  let pendingPolygonPoints = null; // buffered until init() runs
+  let pendingLawnmowerPath = null; // buffered until init() runs
+  let navigationDebug = {
+    lookaheadMarker: null,
+    targetAngleLine: null,
+    closestPointMarker: null,
+    robotHeadingArrow: null,
+    targetAngleArrow: null,
+    crossTrackErrorLine: null,
+    enuOriginMarker: null,
+    gpsUncertaintyCircle: null,
+    waypointReachCircle: null,
+    pathDots: [],
+    enabled: false
+  };
+
+  function init() {
+    // Default center (Denver) - will be updated when robot position is received
+    let mapCenter = { lat: 39.758756, lng: -104.991568 };
+    
+    const mapEl = document.getElementById("map");
+    mapEl.textContent = '';  // drop the "map loads once a key is saved" note
+    map = new google.maps.Map(mapEl, {
+      center: mapCenter,
+      zoom: 18,
+    });
+
+    // Create robot marker with heading arrow
+    window.trackedMarker = new google.maps.Marker({
+      map,
+      position: { lat: 39.758756, lng: -104.991568 }, // initial position
+      clickable: false,
+      zIndex: 1000,
+      icon: {
+        path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+        scale: 8,               // arrow size
+        fillColor: "#ef4444",   // arrow color
+        fillOpacity: 1,
+        strokeColor: "#ffffff", // white border
+        strokeWeight: 2,
+        rotation: 0             // initial heading (will be updated)
+      }
+    });
+
+    polyline = new google.maps.Polyline({
+      map,
+      path: [],
+      strokeColor: "#111827",
+      strokeWeight: 4,
+      editable: true,
+      geodesic: true
+    });
+
+    polygon = new google.maps.Polygon({
+      map: null,
+      paths: [],
+      strokeColor: "#111827",
+      strokeWeight: 4,
+      fillColor: "#10b981",
+      fillOpacity: 0.35,
+      editable: true,
+      geodesic: true
+    });
+
+    displayLine = new google.maps.Polyline({
+      map,
+      path: [],
+      strokeColor: "#1d4ed8",
+      strokeWeight: 4,
+      clickable: false,
+      editable: false,
+      draggable: false
+    });
+
+    map.addListener("click", (e) => {
+      if (polygon.getMap()) return; // already closed
+      const path = polyline.getPath();
+      path.push(e.latLng);
+      if (path.getLength() === 1) {
+        createFirstVertexHandle(e.latLng);
+        wirePathSync();
+      }
+    });
+
+    polyline.setOptions({ strokeColor: "#111827" });
+    polygon.setOptions({ strokeColor: "#111827" });
+    
+    polygon.setOptions({ fillColor: "#10b981" });
+    
+    polyline.setOptions({ strokeWeight: 4 });
+    polygon.setOptions({ strokeWeight: 4 });
+
+    // Drain any polygon that arrived before Maps JS was ready
+    if (pendingPolygonPoints) {
+      const pts = pendingPolygonPoints;
+      pendingPolygonPoints = null;
+      restorePolygon(pts);
+    }
+    // Drain any lawnmower path that arrived before Maps JS was ready
+    if (pendingLawnmowerPath) {
+      const p = pendingLawnmowerPath;
+      pendingLawnmowerPath = null;
+      updateLawnmowerPath(p);
+    }
+  }
+
+  function updateLawnmowerPath(coords) {
+    console.log('updateLawnmowerPath called with:', coords);
+    // Maps JS may not be loaded yet (server emits the path as soon as a
+    // client connects if a saved polygon was loaded at startup). Buffer
+    // and drain at the end of init() so displayLine / createPathDots
+    // don't crash on undefined.
+    if (!displayLine || typeof google === 'undefined' || !google.maps) {
+      pendingLawnmowerPath = coords;
+      return;
+    }
+    // normalize into [{lat: number, lng: number}, ...]
+    const path = normalizeCoords(coords);
+    console.log('Normalized path:', path);
+
+    if (!path.length) {
+      console.warn("updateLawnmowerPath: no valid coords", coords);
+      displayLine.setPath([]); // clear safely
+      clearPathDots(); // Clear dots when path is cleared
+      return;
+    }
+
+    console.log('Setting display line path with', path.length, 'points');
+    displayLine.setPath(path);
+    
+    // Create small dots for each path point
+    createPathDots(path);
+  
+    // Optional: adjust view
+    const bounds = new google.maps.LatLngBounds();
+    path.forEach(c => bounds.extend(c));
+    //map.fitBounds(bounds);
+  }
+  
+  function normalizeCoords(input) {
+    // If wrapped { path: [...] }
+    if (input && Array.isArray(input.path)) input = input.path;
+  
+    // If it’s a string like "[(37.42, -122.17), (37.43, -122.16)]"
+    if (typeof input === "string") {
+      const jsonish = input.replace(/\(/g, "[").replace(/\)/g, "]");
+      try { input = JSON.parse(jsonish); } catch { return []; }
+    }
+  
+    if (!Array.isArray(input)) return [];
+  
+    const out = [];
+    for (const p of input) {
+      let lat, lng;
+  
+      if (Array.isArray(p) && p.length >= 2) {
+        lat = parseFloat(p[0]);
+        lng = parseFloat(p[1]);
+      } else if (p && typeof p === "object" && "lat" in p && "lng" in p) {
+        lat = parseFloat(p.lat);
+        lng = parseFloat(p.lng);
+      } else {
+        continue;
+      }
+  
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        out.push({ lat, lng });
+      }
+    }
+    return out;
+  }
+
+  function resetPolygon() {
+    if (polygon) {
+      polygon.setMap(null);     // remove from map
+      polygon.setPaths([]);     // clear its coordinates
+    }
+    // If you also use a polyline while drawing, clear that too:
+    if (polyline) {
+      polyline.setPath([]);
+    }
+    // Hide the lawnmower path as well
+    if (displayLine) {
+      displayLine.setPath([]);  // clear the lawnmower path
+    }
+    // Clear path dots
+    clearPathDots();
+    // If you added a first-vertex marker, remove it too:
+    removeFirstVertexHandle && removeFirstVertexHandle();
+  }
+
+  // Create a clickable handle at the first vertex.
+  function createFirstVertexHandle(latLng) {
+    removeFirstVertexHandle();
+    // AdvancedMarkerElement's click handling was unreliable here (clicks fell
+    // through to the map even with gmpClickable: true), so use the classic
+    // Marker. It's deprecated but still fully supported.
+    firstHandle = new google.maps.Marker({
+      position: latLng,
+      map,
+      title: "Click to close polygon"
+    });
+    firstHandle.addListener("click", closePolygon);
+  }
+
+  // Keep the first-handle synced if the first vertex is dragged.
+  function wirePathSync() {
+    // Clear previous listeners
+    pathListeners.forEach(google.maps.event.removeListener);
+    pathListeners = [];
+
+    const path = polyline.getPath();
+    const sync = () => {
+      if (!firstHandle || path.getLength() === 0) return;
+      const p0 = path.getAt(0);
+      firstHandle.setPosition({ lat: p0.lat(), lng: p0.lng() });
+    };
+
+    pathListeners.push(google.maps.event.addListener(path, "set_at", (i) => { if (i === 0) sync(); }));
+    pathListeners.push(google.maps.event.addListener(path, "insert_at", (i) => { if (i === 0) sync(); }));
+    pathListeners.push(google.maps.event.addListener(path, "remove_at", (i) => { if (i === 0) sync(); }));
+  }
+
+  function removeFirstVertexHandle() {
+    if (!firstHandle) return;
+    firstHandle.setMap(null);
+    firstHandle = null;
+  }
+  
+  function submit_unified_parameters() {
+    // List of all parameter field IDs
+    const parameterFields = [
+      'spacing_m',
+      'sweep_angle_deg',
+      'waypoint_interval_m',
+      'waypoint_reach_distance',
+      'max_linear_velocity',
+      'max_angular_velocity',
+      'track_width',
+      'heading_correction_deg',
+      'magnetic_declination_deg',
+      'cross_track_gain',
+      'desired_velocity',
+      'audio_threshold',
+      'audio_detection_mode',
+      'beep_threshold_db',
+      'detection_min_chunks',
+      'detect_metals',
+      'ferrous_lockout_s',
+      'ferrous_tone_margin_db',
+      'tone_event_gap_s',
+      'coin_min_tone_s',
+      'iron_min_tone_s',
+      'detection_debounce_s',
+      'backup_distance_m',
+      "creep_distance_m",
+      "waggle_amplitude_deg",
+      "max_waggle_count",
+      "detection_cooldown_s",
+      "google_maps_api_key",
+      // Pid Driver Parameters
+      "dt_max",
+      "wheel_diameter",
+      "tachometer_calibration",
+      "LEFT_CONSTANT_A",
+      "LEFT_CONSTANT_B",
+      "RIGHT_CONSTANT_A",
+      "RIGHT_CONSTANT_B",
+      // Motion Failsafe Parameters
+      "failsafe_enabled",
+      "failsafe_max_pos_err_m",
+      "failsafe_pose_grace_s",
+      "failsafe_fix_grace_s",
+      "failsafe_acc_grace_s",
+      "failsafe_gnss_stale_ms",
+      "failsafe_stale_grace_s",
+      // Linear Driver Variables
+      "linear_kp",
+      "linear_ki",
+      "linear_kd",
+      "linear_v_max",
+      "linear_v_min",
+      "linear_a_max",
+      "linear_v_i_max",
+      "linear_k_sync",
+      "linear_max_correction",
+      "linear_sync_deadband",
+      "linear_k_yaw",
+      "linear_kd_yaw",
+      "linear_max_yaw_correction",
+      "linear_deadband_abs",
+      "linear_deadband_pct",
+      "linear_timeout_s",
+      // Rotation Driver Variables
+      "rot_kp",
+      "rot_ki",
+      "rot_kd",
+      "rot_w_max",
+      "rot_w_min",
+      "rot_alpha_max",
+      "rot_w_i_max",
+      "rot_deadband_abs",
+      "rot_deadband_pct",
+      "rot_timeout_s",
+      "manual_drive_distance",
+      "manual_turn_angle",
+    ];
+    
+    // Build data object by looping through parameter fields
+    const data = {};
+    for (const fieldId of parameterFields) {
+      const element = document.getElementById(fieldId);
+      if (element) {
+        data[fieldId] = element.value;
+      }
+    }
+    
+    console.log("Submitting unified parameters:", data);
+    socket.emit('on_set_unified_parameters', data);
+    // Auto-save parameters after setting them
+    socket.emit('on_save_parameters', {});
+    // There is no reply to wait for, so this only says the request left.
+    // socket.io holds an emit made while disconnected and sends it on
+    // reconnect.
+    document.getElementById('apply-status').textContent = socket.connected
+      ? `Sent to the robot at ${new Date().toLocaleTimeString()}.`
+      : 'Not connected: this will be sent when the robot reconnects.';
+  }
+
+  function estop() {
+    socket.emit('on_set_robot_state', { state: "STOPPED" });
+    // The debug legend stays up: it sits under the map now, not over it.
+    // Show the tracked marker when E-STOP is pressed
+    if (window.trackedMarker) {
+      window.trackedMarker.setMap(map);
+    }
+  }
+
+
+  function start_search() {
+    socket.emit('on_set_robot_state', { state: "SETUP" });
+  }
+
+  function set_robot_state(state) {
+    console.log('Setting robot state to:', state);
+    socket.emit('on_set_robot_state', { state: state });
+  }
+
+  function zero_heading() {
+    socket.emit('on_zero_heading', {});
+  }
+
+  function clear_motion_latch() {
+    // Only meaningful for the latched tier (a wedged BNO085). The latch
+    // re-trips on the next tick if the Arduino still reports imu_dead, so
+    // this asserts the hardware recovered - it does not override it.
+    socket.emit('on_clear_motion_latch', {});
+  }
+
+  function updateFieldsFromConfig(data, fieldConfig) {
+    for (const [fieldName, config] of Object.entries(fieldConfig)) {
+      const raw = data[fieldName];
+      if (raw === undefined || raw === null) continue;  // skip missing values
+
+      const elementId = config.elementId || fieldName;
+      const element = document.getElementById(elementId);
+      if (!element) continue;
+
+      if (config.format === 'decimal') {
+        const num = Number(raw);
+        if (Number.isFinite(num)) {
+          element.textContent = `${num.toFixed(config.decimals)}${config.unit || ''}`;
+        } else {
+          // If it's not a valid number, don't crash – just show N/A
+          element.textContent = 'N/A';
+        }
+      } else {
+        element.textContent = raw;
+      }
+    }
+  }
+
+  // Heading bias / cross-track panel. The server drops null fields, so an
+  // absent key means "no value now" and is written as a dash rather than
+  // left showing the last number.
+  function updateTrackMonitor(data) {
+    if (data.hb_status === undefined && data.xt_status === undefined) return;
+    const set = (id, text, color) => {
+      const el = document.getElementById(id);
+      el.textContent = text;
+      el.style.color = color || '';
+    };
+    // Round before choosing the sign, so a tiny negative shows as +0.0, not -0.0.
+    const signed = (v, digits) => {
+      const r = Number(v.toFixed(digits)) || 0;
+      return (r >= 0 ? '+' : '') + r.toFixed(digits);
+    };
+    const ok = '#047857', idle = '#6b7280';
+
+    set('hb-status', data.hb_valid ? 'measuring' : (data.hb_status || 'N/A'),
+        data.hb_valid ? ok : idle);
+    set('hb-bias', data.hb_bias_deg != null
+        ? `${signed(data.hb_bias_deg, 1)}° ± ${(data.hb_spread_deg ?? 0).toFixed(1)}°` : '-');
+    set('hb-count', `${data.hb_window_n ?? 0} / ${data.hb_total_n ?? 0}`);
+    if (data.hb_last_error_deg != null) {
+      const age = data.hb_last_age_s != null ? `, ${data.hb_last_age_s.toFixed(0)} s ago` : '';
+      set('hb-last', `${signed(data.hb_last_error_deg, 1)}° at course ` +
+          `${data.hb_last_course_deg.toFixed(0)}°${age}`);
+    } else {
+      set('hb-last', '-');
+    }
+    set('hb-implied', data.hb_implied_correction_deg != null
+        ? `${(Number(data.hb_implied_correction_deg.toFixed(1)) || 0).toFixed(1)}°` : '-');
+
+    set('xt-status', data.xt_valid ? 'on lane' : (data.xt_status || 'N/A'),
+        data.xt_valid ? ok : idle);
+    if (data.xt_now_m != null) {
+      const cm = signed(data.xt_now_m * 100, 1);
+      // + = left of the direction of travel.
+      const side = Number(cm) === 0 ? '' : (data.xt_now_m > 0 ? ' (left)' : ' (right)');
+      set('xt-now', `${cm} cm${side}`);
+    } else {
+      set('xt-now', '-');
+    }
+    set('xt-stats', data.xt_n
+        ? `${(data.xt_rms_m * 100).toFixed(1)} / ${(data.xt_max_m * 100).toFixed(1)} cm ` +
+          `over ${Math.round(data.xt_window_s)} s (n=${data.xt_n})`
+        : '-');
+  }
+
+  function updateGNSSDebug(data) {
+    // The GNSS fields the Status card shows only here (fix type, satellites,
+    // signal, accuracy and mag calibration are filled by robotStatusFields)
+    const gnssDebugFields = {
+      'gnss_info': { format: 'text' },
+      'pdop': { format: 'decimal', decimals: 2},
+      'hdop': { format: 'decimal', decimals: 2},
+      'vdop': { format: 'decimal', decimals: 2}
+    };
+    
+    updateFieldsFromConfig(data, gnssDebugFields);
+  }
+
+  function closePolygon() {
+    const path = polyline.getPath();
+    if (path.getLength() < 3) {
+      alert("Need at least 3 points to form a polygon.");
+      return;
+    }
+    polygon.setPaths(path.getArray());
+    polygon.setMap(map);
+
+    // Clean up drawing state
+    polyline.setPath([]);
+    removeFirstVertexHandle();
+    pathListeners.forEach(google.maps.event.removeListener);
+    pathListeners = [];
+  }
+
+  function clearAll() {
+    if (!polyline) return; // Maps JS not loaded yet
+    polyline.setPath([]);
+    polygon.setMap(null);
+    polygon.setPaths([]);
+    removeFirstVertexHandle();
+    pathListeners.forEach(google.maps.event.removeListener);
+    pathListeners = [];
+  }
+
+  function getPolygonPoints() {
+    const coords = [];
+    const path = polygon.getPath(); // MVCArray of LatLng
+    for (let i = 0; i < path.getLength(); i++) {
+      const p = path.getAt(i);
+      coords.push([p.lat(), p.lng()]);
+    }
+    return coords;
+  }
+
+  function restorePolygon(polygonPoints) {
+    // Maps JS may not be loaded yet (the server emits on_restore_parameters,
+    // which carries the polygon, before the client has fetched the API key
+    // and run init()). Buffer and drain at the end of init() so the polygon
+    // renders without racing.
+    if (!polygon || typeof google === 'undefined' || !google.maps) {
+      pendingPolygonPoints = polygonPoints;
+      return;
+    }
+
+    // Clear any existing polygon
+    clearAll();
+
+    // Convert the saved points to Google Maps LatLng objects
+    const path = [];
+    for (const point of polygonPoints) {
+      if (Array.isArray(point) && point.length >= 2) {
+        path.push(new google.maps.LatLng(point[0], point[1]));
+      }
+    }
+    
+    if (path.length >= 3) {
+      // Set the polygon paths and display it
+      polygon.setPaths(path);
+      polygon.setMap(map);
+      console.log(`Restored polygon with ${path.length} points`);
+    } else {
+      console.warn('Not enough valid points to restore polygon');
+    }
+  }
+
+  const socket = io();
+
+  socket.on('connect', () => {
+    console.log('✅ connected as', socket.id);
+    setConnection(true);
+    // The server pushes config, polygon and path on connect
+    // (sync_client_callback). Asking again here used to trigger a full
+    // restore from the save file, which rebuilt the path and restarted a
+    // scan in progress every time this tab reconnected.
+  });
+  
+  socket.on('disconnect', (reason) => {
+    console.log('❌ disconnected:', reason);
+    setConnection(false);
+  });
+  
+  socket.on('connect_error', (err) => {
+    console.error('⚠️ connection error:', err.message);
+  });
+
+  socket.on('test_send_message', (data) => {
+    console.log('🎉 Got classification result:', data);
+  });
+
+  socket.on('receive_logs', (data) => {
+    const textArea = document.getElementById("logs");
+    // Only auto-scroll to the new line if the user is already pinned to the
+    // bottom. If they've scrolled up to read history, leave their position
+    // alone so the lines they're reading don't jump out from under them.
+    // 4px slack absorbs sub-pixel rounding on retina displays.
+    const STICK_THRESHOLD_PX = 4;
+    const distanceFromBottom =
+      textArea.scrollHeight - textArea.scrollTop - textArea.clientHeight;
+    const wasStuckToBottom = distanceFromBottom <= STICK_THRESHOLD_PX;
+    textArea.value += data;
+    if (wasStuckToBottom) {
+      textArea.scrollTop = textArea.scrollHeight;
+    }
+  });
+
+  socket.on('on_log_level', (data) => {
+    const level = data && data.level;
+    if (!level) return;
+    // Only the level buttons: Pause, Listen and the state buttons also
+    // use .active, and manage their own highlight.
+    document.querySelectorAll('.log-level-btn[data-level]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.level === level);
+    });
+  });
+
+  function setLogLevel(level) {
+    socket.emit('on_set_log_level', { level: level });
+  }
+
+  function clearLogs() {
+    document.getElementById('logs').value = '';
+  }
+
+  function setConnection(connected) {
+    const el = document.getElementById('robot-status');
+    el.textContent = connected ? 'Connected' : 'Disconnected';
+    el.className = 'pill ' + (connected ? 'pill-ok' : 'pill-bad');
+  }
+
+  // ---- Robot state: the header pill and the highlighted Drive button ----
+  // The state name arrives on the audio-level packets (10 Hz while the mic
+  // delivers) and on on_set_robot_position (while there is a GPS position).
+  // When both go quiet the pill says so, rather than keep showing a state
+  // that may no longer be true.
+  const robotState = (() => {
+    const STALE_S = 2;
+    // One button stands for the whole waggle-and-creep search.
+    const BUTTON_FOR = { WAGGLE_RIGHT: 'WAGGLE_LEFT', WAGGLE_CENTER: 'WAGGLE_LEFT', CREEP: 'WAGGLE_LEFT' };
+    const pill = document.getElementById('robot-state');
+    let lastAt = 0;           // performance.now() of the last report
+    let shown;
+
+    function show(name) {
+      if (name === shown) return;
+      shown = name;
+      pill.textContent = name ? name.replace(/_/g, ' ') : 'state unknown';
+      pill.dataset.state = name || '';
+      const button = BUTTON_FOR[name] || name;
+      document.querySelectorAll('[data-state-btn]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.stateBtn === button);
+      });
+    }
+
+    function report(name) {
+      if (!name) return;
+      lastAt = performance.now();
+      show(name);
+    }
+
+    setInterval(() => {
+      if (lastAt && performance.now() - lastAt > STALE_S * 1000) show(null);
+    }, 500);
+
+    return { report };
+  })();
+
+  // ---- Robot Configuration: filter box, and which groups are open ------
+  (() => {
+    const OPEN_KEY = 'config-open-groups';
+    const filter = document.getElementById('config-filter');
+    const noMatch = document.getElementById('config-no-match');
+    const groups = Array.from(document.querySelectorAll('#config .config-group'));
+    const titleOf = (group) => group.querySelector('summary').textContent.trim();
+
+    // Remember which groups this browser left open. Storage can be
+    // unavailable (private window); the page then just uses the defaults.
+    try {
+      const saved = JSON.parse(localStorage.getItem(OPEN_KEY));
+      if (Array.isArray(saved)) groups.forEach((g) => { g.open = saved.includes(titleOf(g)); });
+    } catch (e) { /* keep the defaults */ }
+    groups.forEach((group) => group.addEventListener('toggle', () => {
+      if (filter.value.trim()) return;  // groups a filter opened are not a choice
+      try {
+        localStorage.setItem(OPEN_KEY, JSON.stringify(groups.filter((g) => g.open).map(titleOf)));
+      } catch (e) { /* not remembered */ }
+    }));
+
+    // Match on the label, the help text and the parameter's own name, so
+    // both "yaw" and "linear_k_yaw" find a field.
+    let openBeforeFilter = null;
+    filter.addEventListener('input', () => {
+      const query = filter.value.trim().toLowerCase();
+      if (query && !openBeforeFilter) openBeforeFilter = groups.map((g) => g.open);
+      let anyGroup = false;
+      groups.forEach((group, i) => {
+        const groupMatches = titleOf(group).toLowerCase().includes(query);
+        let any = false;
+        group.querySelectorAll('.field').forEach((field) => {
+          const control = field.querySelector('input, select');
+          const text = (field.textContent + ' ' + (control ? control.id : '')).toLowerCase();
+          const match = !query || groupMatches || text.includes(query);
+          field.hidden = !match;
+          any = any || match;
+        });
+        group.hidden = !any;
+        anyGroup = anyGroup || any;
+        if (query) group.open = any;
+        else if (openBeforeFilter) group.open = openBeforeFilter[i];
+      });
+      if (!query) openBeforeFilter = null;
+      noMatch.hidden = anyGroup;
+    });
+  })();
+
+  // ---- Detections: where the robot thought it heard a beep ------------
+  // [t, 1] where the detector's level crossed above its threshold (a
+  // detection started), [t, 0] where it fell back below. From the
+  // `transitions` in on_audio_levels; drawn on the level chart and the
+  // spectrogram. Same bot clock as the rows of both.
+  const detections = (() => {
+    const KEEP_S = 600;
+    let list = [];
+    function ingest(transitions, history) {
+      const incoming = transitions || [];
+      if (history) {
+        const first = incoming.length ? incoming[0][0] : Infinity;
+        list = list.filter((e) => e[0] < first).concat(incoming);
+      } else {
+        list.push(...incoming);
+      }
+      if (list.length) {
+        const cutoff = list[list.length - 1][0] - KEEP_S;
+        list = list.filter((e) => e[0] >= cutoff);
+      }
+    }
+    function clear() { list = []; }
+    // [start, end] spans overlapping [t0, t1]. A span still open ends at t1;
+    // one whose rise fell out of the history starts at t0.
+    function spans(t0, t1) {
+      const out = [];
+      let open = null;
+      for (const [t, above] of list) {
+        if (above) { if (open === null) open = t; }
+        else { out.push([open === null ? t0 : open, t]); open = null; }
+      }
+      if (open !== null) out.push([open, t1]);
+      return out.filter(([a, b]) => b >= t0 && a <= t1);
+    }
+    return { ingest, clear, spans };
+  })();
+  const DETECTION_COLOR = '#9333ea';
+  const DETECTION_FILL = 'rgba(147, 51, 234, 0.16)';
+
+  // Times the detector played its low (ferrous) tone and the robot ignored
+  // it: `ferrous` in on_audio_levels (python/audio_telemetry.py).
+  const ferrousHits = (() => {
+    const KEEP_S = 600;
+    let list = [];
+    function ingest(times, history) {
+      const incoming = times || [];
+      if (history) {
+        const first = incoming.length ? incoming[0] : Infinity;
+        list = list.filter((t) => t < first).concat(incoming);
+      } else {
+        list.push(...incoming);
+      }
+      if (list.length) {
+        const cutoff = list[list.length - 1] - KEEP_S;
+        list = list.filter((t) => t >= cutoff);
+      }
+    }
+    function clear() { list = []; }
+    function between(t0, t1) { return list.filter((t) => t >= t0 && t <= t1); }
+    return { ingest, clear, between };
+  })();
+  const FERROUS_COLOR = '#ea580c';
+
+  // ---- Metal detector audio chart ------------------------------------
+  // Rows are [t, level, threshold, flags] from python/audio_telemetry.py.
+  // t is the bot's clock; everything is plotted against the newest t, so
+  // the bot and this browser never need to agree on the time.
+  const audioChart = (() => {
+    const FLAG_ARMED = 1, FLAG_VACUUM = 2, FLAG_SEARCHING = 4, FLAG_COOLDOWN = 8;
+    const KEEP_S = 600;          // longest selectable window
+    const STALE_S = 1.5;         // no packet for this long = no audio data
+    const LOG_MIN = 100;         // log scale floor
+    const COLORS = {
+      level: '#2563eb', above: '#dc2626', threshold: '#dc2626',
+      searching: '#fde7c7', vacuum: '#10b981', armed: '#93c5fd',
+      cooldown: '#9ca3af', grid: '#e5e7eb', axis: '#6b7280',
+    };
+    const canvas = document.getElementById('audio-chart');
+    const ctx = canvas.getContext('2d');
+    const windowSel = document.getElementById('audio-window');
+    const scaleSel = document.getElementById('audio-scale');
+    const pauseBtn = document.getElementById('audio-pause');
+    const quickInput = document.getElementById('audio-threshold-quick');
+    const setBtn = document.getElementById('audio-threshold-set');
+
+    let rows = [];
+    let paused = false;
+    // Snapshot of rows taken at Pause. Everything that draws reads it, so
+    // hover, window/scale changes and click-to-set all work against the
+    // picture on screen; rows keeps filling and Resume picks it all up.
+    let frozen = null;
+    let lastPacketAt = 0;        // performance.now() of the last packet
+    let latest = null;           // the most recent packet's metadata
+    let geometry = null;         // last draw's scales, for mouse mapping
+    let hoverX = null;
+    let quickInputTouched = false;
+    // 'beep' (dB the beep's frequencies stand out) or 'peak' (loudness):
+    // what level and threshold measure, and which setting Set writes.
+    let mode = null;
+
+    const isBeep = () => mode === 'beep';
+    const thresholdKey = () => (isBeep() ? 'beep_threshold_db' : 'audio_threshold');
+
+    function ingest(data) {
+      const incoming = (data && data.bins) || [];
+      if (data && data.mode && data.mode !== mode) {
+        // Units changed (or first packet): older rows are not comparable.
+        if (mode !== null) { rows = []; detections.clear(); ferrousHits.clear(); }
+        mode = data.mode;
+        quickInput.step = isBeep() ? 0.5 : 100;
+        quickInputTouched = false;
+      }
+      if (data.history) {
+        // Connect-time replay. Keep anything older that this tab already
+        // had (it holds 10 min, the server replays 3), then the replay.
+        const first = incoming.length ? incoming[0][0] : Infinity;
+        rows = rows.filter((r) => r[0] < first).concat(incoming);
+      } else if (incoming.length) {
+        // A big backward jump means the bot's clock was reset (NTP sync
+        // after boot): the old rows no longer line up, so start over.
+        if (rows.length && incoming[0][0] < rows[rows.length - 1][0] - 5) rows = [];
+        rows.push(...incoming);
+      }
+      detections.ingest(data.transitions, data.history);
+      ferrousHits.ingest(data.ferrous, data.history);
+      if (rows.length) {
+        const cutoff = rows[rows.length - 1][0] - KEEP_S;
+        let drop = 0;
+        while (drop < rows.length && rows[drop][0] < cutoff) drop++;
+        if (drop) rows = rows.slice(drop);
+      }
+      if (!data.history || incoming.length) {
+        lastPacketAt = performance.now();
+        latest = data;
+      }
+      updateBadges();
+      if (!paused) draw();
+    }
+
+    function newestRow() { return rows.length ? rows[rows.length - 1] : null; }
+
+    function updateBadges() {
+      const sig = document.getElementById('audio-signal-badge');
+      const vac = document.getElementById('audio-vacuum-badge');
+      const stateEl = document.getElementById('audio-state');
+      const stale = !lastPacketAt || (performance.now() - lastPacketAt) / 1000 > STALE_S;
+      const row = newestRow();
+      if (stale) {
+        sig.textContent = 'no audio data';
+        sig.className = 'audio-badge stale';
+      } else if (latest && latest.above) {
+        sig.textContent = 'SIGNAL';
+        sig.className = 'audio-badge signal';
+      } else {
+        sig.textContent = 'quiet';
+        sig.className = 'audio-badge quiet';
+      }
+      const vacOn = row && (row[3] & FLAG_VACUUM);
+      vac.textContent = vacOn ? 'VACUUM ON' : 'vacuum off';
+      vac.className = 'audio-badge' + (vacOn ? ' vacuum-on' : '');
+      let detail = latest && latest.state ? latest.state : '';
+      if (row && (row[3] & FLAG_COOLDOWN)) detail += ' (cooldown: hits ignored)';
+      else if (row && (row[3] & FLAG_ARMED)) detail += ' (detector live)';
+      stateEl.textContent = detail;
+      if (row && !quickInputTouched && document.activeElement !== quickInput) {
+        quickInput.value = isBeep() ? row[2] : Math.round(row[2]);
+      }
+    }
+
+    function percentile(sorted, p) {
+      if (!sorted.length) return null;
+      const i = Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))));
+      return sorted[i];
+    }
+
+    function fmt(v) {
+      if (v == null) return '-';
+      return isBeep() ? v.toFixed(1) + ' dB' : Math.round(v).toLocaleString();
+    }
+
+    function visibleRows(windowS) {
+      const src = frozen || rows;
+      if (!src.length) return [];
+      const start = src[src.length - 1][0] - windowS;
+      let i = src.length - 1;
+      while (i > 0 && src[i - 1][0] >= start) i--;
+      return src.slice(i);
+    }
+
+    function updateStats(vis) {
+      const set = (id, v) => { document.getElementById(id).textContent = v; };
+      if (!vis.length) {
+        ['median', 'p95', 'p99', 'max', 'above', 'crossings', 'detections'].forEach((k) => set('audio-stat-' + k, '-'));
+        return;
+      }
+      const levels = vis.map((r) => r[1]).sort((a, b) => a - b);
+      let above = 0, crossings = 0, prevAbove = false;
+      for (const r of vis) {
+        const isAbove = r[1] > r[2];
+        if (isAbove) above++;
+        if (isAbove && !prevAbove) crossings++;
+        prevAbove = isAbove;
+      }
+      set('audio-stat-median', fmt(percentile(levels, 0.5)));
+      set('audio-stat-p95', fmt(percentile(levels, 0.95)));
+      set('audio-stat-p99', fmt(percentile(levels, 0.99)));
+      set('audio-stat-max', fmt(levels[levels.length - 1]));
+      set('audio-stat-above', (100 * above / vis.length).toFixed(1) + '%');
+      set('audio-stat-crossings', String(crossings));
+      const tEnd = vis[vis.length - 1][0];
+      set('audio-stat-detections', String(
+        detections.spans(vis[0][0], tEnd).filter(([a]) => a >= vis[0][0]).length));
+      set('audio-stat-ferrous', String(ferrousHits.between(vis[0][0], tEnd).length));
+    }
+
+    function niceStep(range, targetTicks) {
+      const raw = range / targetTicks;
+      const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+      const n = raw / mag;
+      return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * mag;
+    }
+
+    function draw() {
+      const dpr = window.devicePixelRatio || 1;
+      const cssW = canvas.clientWidth, cssH = canvas.clientHeight;
+      if (!cssW || !cssH) return;
+      if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      const windowS = Number(windowSel.value);
+      // A dB score is already logarithmic (and can dip below 0).
+      const logScale = scaleSel.value === 'log' && !isBeep();
+      const vis = visibleRows(windowS);
+      updateStats(vis);
+
+      const pad = { left: 52, right: 10, top: 12, bottom: 30 };
+      const plotW = cssW - pad.left - pad.right;
+      const plotH = cssH - pad.top - pad.bottom;
+      const tNow = vis.length ? vis[vis.length - 1][0] : 0;
+
+      let yMax = isBeep() ? 15 : 1000;
+      for (const r of vis) yMax = Math.max(yMax, r[1], r[2]);
+      yMax *= 1.1;
+      let yMin = logScale ? LOG_MIN : 0;
+      if (isBeep()) for (const r of vis) yMin = Math.min(yMin, Math.floor(r[1]));
+      if (logScale) yMax = Math.max(yMax, LOG_MIN * 10);
+      const yOf = (v) => {
+        if (logScale) {
+          const c = Math.max(v, yMin);
+          return pad.top + plotH * (1 - (Math.log10(c) - Math.log10(yMin)) / (Math.log10(yMax) - Math.log10(yMin)));
+        }
+        return pad.top + plotH * (1 - (v - yMin) / (yMax - yMin));
+      };
+      const xOf = (t) => pad.left + plotW * (1 - (tNow - t) / windowS);
+      const valueAtY = (y) => {
+        const frac = 1 - (y - pad.top) / plotH;
+        if (logScale) return Math.pow(10, Math.log10(yMin) + frac * (Math.log10(yMax) - Math.log10(yMin)));
+        return yMin + frac * (yMax - yMin);
+      };
+      geometry = { pad, plotW, plotH, tNow, windowS, valueAtY, vis };
+
+      // Robot-activity bands, drawn under everything else.
+      const binW = Math.max(1, plotW * ((latest && latest.bin_s) || 0.05) / windowS);
+      for (const r of vis) {
+        const x = xOf(r[0]);
+        if (r[3] & FLAG_SEARCHING) {
+          ctx.fillStyle = COLORS.searching;
+          ctx.fillRect(x, pad.top, binW + 1, plotH);
+        }
+        if (r[3] & FLAG_VACUUM) {
+          ctx.fillStyle = COLORS.vacuum;
+          ctx.fillRect(x, pad.top + plotH - 5, binW + 1, 5);
+        }
+        if (r[3] & (FLAG_ARMED | FLAG_COOLDOWN)) {
+          ctx.fillStyle = (r[3] & FLAG_ARMED) ? COLORS.armed : COLORS.cooldown;
+          ctx.fillRect(x, pad.top, binW + 1, 4);
+        }
+      }
+
+      // Detections: a band per detection, a line and a marker at its start.
+      for (const [a, b] of detections.spans(tNow - windowS, tNow)) {
+        const x0 = Math.max(pad.left, xOf(a)), x1 = Math.min(pad.left + plotW, xOf(b));
+        ctx.fillStyle = DETECTION_FILL;
+        ctx.fillRect(x0, pad.top, Math.max(2, x1 - x0), plotH);
+        if (xOf(a) >= pad.left) {
+          ctx.strokeStyle = DETECTION_COLOR;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(x0 + 0.5, pad.top); ctx.lineTo(x0 + 0.5, pad.top + plotH); ctx.stroke();
+          ctx.fillStyle = DETECTION_COLOR;
+          ctx.beginPath(); ctx.moveTo(x0 - 5, pad.top); ctx.lineTo(x0 + 5, pad.top); ctx.lineTo(x0, pad.top + 8);
+          ctx.closePath(); ctx.fill();
+        }
+      }
+
+      // Ignored ferrous hits: a dashed orange line with a marker at the foot.
+      for (const t of ferrousHits.between(tNow - windowS, tNow)) {
+        const x = xOf(t);
+        if (x < pad.left) continue;
+        ctx.save();
+        ctx.strokeStyle = FERROUS_COLOR;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(x + 0.5, pad.top); ctx.lineTo(x + 0.5, pad.top + plotH); ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = FERROUS_COLOR;
+        ctx.beginPath(); ctx.moveTo(x - 5, pad.top + plotH); ctx.lineTo(x + 5, pad.top + plotH);
+        ctx.lineTo(x, pad.top + plotH - 8); ctx.closePath(); ctx.fill();
+      }
+
+      // Grid and axes.
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.fillStyle = COLORS.axis;
+      ctx.strokeStyle = COLORS.grid;
+      ctx.lineWidth = 1;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      const yTicks = [];
+      if (logScale) {
+        for (let p = Math.ceil(Math.log10(yMin)); p <= Math.log10(yMax); p++) {
+          yTicks.push(Math.pow(10, p));
+          if (3 * Math.pow(10, p) < yMax) yTicks.push(3 * Math.pow(10, p));
+        }
+      } else {
+        const step = niceStep(yMax - yMin, 5);
+        for (let v = Math.ceil(yMin / step) * step; v <= yMax; v += step) yTicks.push(v);
+      }
+      for (const v of yTicks) {
+        const y = Math.round(yOf(v)) + 0.5;
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + plotW, y); ctx.stroke();
+        ctx.fillText(v >= 1000 ? (v / 1000) + 'k' : String(Math.round(v * 100) / 100), pad.left - 6, y);
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const xStep = niceStep(windowS, 6);
+      for (let s = 0; s <= windowS + 1e-6; s += xStep) {
+        const x = Math.round(pad.left + plotW * (1 - s / windowS)) + 0.5;
+        ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.stroke();
+        ctx.fillText(s === 0 ? 'now' : `-${s >= 60 && s % 60 === 0 ? (s / 60) + 'm' : s + 's'}`, x, pad.top + plotH + 6);
+      }
+
+      if (!vis.length) {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Waiting for audio from the robot...', pad.left + plotW / 2, pad.top + plotH / 2);
+        return;
+      }
+
+      // Threshold as a step line, since it can change mid-window.
+      ctx.save();
+      ctx.strokeStyle = COLORS.threshold;
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      vis.forEach((r, i) => {
+        const x = xOf(r[0]), y = yOf(r[2]);
+        if (i === 0) ctx.moveTo(x, y);
+        else { ctx.lineTo(x, yOf(vis[i - 1][2])); ctx.lineTo(x, y); }
+      });
+      ctx.lineTo(pad.left + plotW, yOf(vis[vis.length - 1][2]));
+      ctx.stroke();
+      ctx.restore();
+
+      // Level trace: blue, red where it is above the threshold.
+      ctx.lineWidth = 1.25;
+      ctx.lineJoin = 'round';
+      for (let i = 1; i < vis.length; i++) {
+        const a = vis[i - 1], b = vis[i];
+        ctx.strokeStyle = (a[1] > a[2] || b[1] > b[2]) ? COLORS.above : COLORS.level;
+        ctx.beginPath();
+        ctx.moveTo(xOf(a[0]), yOf(a[1]));
+        ctx.lineTo(xOf(b[0]), yOf(b[1]));
+        ctx.stroke();
+      }
+
+      // Threshold label at the right edge.
+      const thr = vis[vis.length - 1][2];
+      ctx.fillStyle = COLORS.threshold;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`threshold ${fmt(thr)}`, pad.left + plotW - 4, yOf(thr) - 2);
+
+      // Hover crosshair.
+      if (hoverX != null && hoverX >= pad.left && hoverX <= pad.left + plotW) {
+        ctx.strokeStyle = COLORS.axis;
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath(); ctx.moveTo(hoverX + 0.5, pad.top); ctx.lineTo(hoverX + 0.5, pad.top + plotH); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    function eventPoint(ev) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+    }
+
+    canvas.addEventListener('mousemove', (ev) => {
+      if (!geometry) return;
+      const { x, y } = eventPoint(ev);
+      hoverX = x;
+      const g = geometry;
+      const cursorEl = document.getElementById('audio-cursor');
+      if (x < g.pad.left || y < g.pad.top || y > g.pad.top + g.plotH) {
+        cursorEl.textContent = '';
+      } else {
+        const t = g.tNow - g.windowS * (1 - (x - g.pad.left) / g.plotW);
+        let nearest = null;
+        for (const r of g.vis) {
+          if (!nearest || Math.abs(r[0] - t) < Math.abs(nearest[0] - t)) nearest = r;
+        }
+        const ago = nearest ? (g.tNow - nearest[0]).toFixed(1) : '?';
+        cursorEl.textContent = `cursor ${fmt(g.valueAtY(y))} | level ${nearest ? fmt(nearest[1]) : '-'} at -${ago}s`;
+      }
+      if (paused) draw();
+    });
+    canvas.addEventListener('mouseleave', () => {
+      hoverX = null;
+      document.getElementById('audio-cursor').textContent = '';
+      if (paused) draw();
+    });
+    // Click (or tap) a height on the chart to stage it as the threshold.
+    canvas.addEventListener('click', (ev) => {
+      if (!geometry) return;
+      const { y } = eventPoint(ev);
+      const g = geometry;
+      if (y < g.pad.top || y > g.pad.top + g.plotH) return;
+      const unit = isBeep() ? 0.5 : 50;
+      const value = Math.max(0, Math.round(g.valueAtY(y) / unit) * unit);
+      quickInput.value = value;
+      quickInputTouched = true;
+      quickInput.style.background = '#fef3c7';
+    });
+    quickInput.addEventListener('input', () => {
+      quickInputTouched = true;
+      quickInput.style.background = '#fef3c7';
+    });
+    setBtn.addEventListener('click', () => {
+      const value = Number(quickInput.value);
+      if (!quickInput.value || !isFinite(value) || value < 0) return;
+      // Partial payload: set_unified_parameters_callback applies only the
+      // keys it is given. Then save, as Apply All does, so it survives a
+      // restart. Mirror it into the config form so a later Apply All does
+      // not send the old value back.
+      const key = thresholdKey();
+      socket.emit('on_set_unified_parameters', { [key]: value });
+      socket.emit('on_save_parameters', {});
+      const formField = document.getElementById(key);
+      if (formField) formField.value = value;
+      quickInputTouched = false;
+      quickInput.style.background = '';
+    });
+    pauseBtn.addEventListener('click', () => {
+      paused = !paused;
+      frozen = paused ? rows.slice() : null;
+      pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+      pauseBtn.classList.toggle('active', paused);
+      if (!paused) draw();
+    });
+    windowSel.addEventListener('change', draw);
+    scaleSel.addEventListener('change', draw);
+    window.addEventListener('resize', draw);
+    // Packets stop arriving when the mic does, so staleness needs a clock
+    // of its own rather than waiting for the next packet.
+    setInterval(updateBadges, 500);
+    draw();
+
+    return { ingest };
+  })();
+
+  socket.on('on_audio_levels', (data) => {
+    audioChart.ingest(data);
+    if (data) robotState.report(data.state);
+  });
+
+  // ---- Detector spectrum: waterfall + line ---------------------------
+  // Rows are [t, base64] from python/audio_telemetry.py; each decodes to
+  // one byte per FFT bin (bin i is i * bin_hz Hz), mapped linearly from
+  // db_floor (0) to db_ceil (255). As with the level chart, t is the bot's
+  // clock and everything is drawn against the newest t.
+  const spectrumView = (() => {
+    const KEEP_S = 60;           // longest selectable window
+    const MIN_PEAK_HZ = 50;      // ignore DC / rumble when naming the peak
+    const COLORS = { now: '#2563eb', peak: '#dc2626', avg: '#9ca3af', grid: '#e5e7eb',
+                     axis: '#6b7280', marker: '#f59e0b' };
+    const waterfall = document.getElementById('spectrum-waterfall');
+    const line = document.getElementById('spectrum-line');
+    const windowSel = document.getElementById('spectrum-window');
+    const maxFreqSel = document.getElementById('spectrum-max-freq');
+    const pauseBtn = document.getElementById('spectrum-pause');
+    const cursorEl = document.getElementById('spectrum-cursor');
+    const CURSOR_HINT = cursorEl.textContent;
+
+    let rows = [];               // {t, bins: Uint8Array}
+    let frozen = null;           // rows snapshot while paused
+    let meta = null;             // {bin_hz, db_floor, db_ceil, sample_rate}
+    let peakHold = null;         // Uint8Array, max per bin since Clear peak
+    let paused = false;
+    let hover = null;            // {canvas: 'waterfall'|'line', x, y}
+    let markerHz = null;
+    let geom = null;
+
+    // 256-entry color map, dark blue -> purple -> orange -> pale yellow.
+    const LUT = (() => {
+      const stops = [[0, [13, 8, 60]], [0.3, [84, 23, 140]], [0.55, [190, 55, 95]],
+                     [0.8, [250, 140, 40]], [1, [252, 250, 190]]];
+      const lut = new Uint8ClampedArray(256 * 3);
+      for (let i = 0; i < 256; i++) {
+        const f = i / 255;
+        let k = 0;
+        while (k < stops.length - 2 && f > stops[k + 1][0]) k++;
+        const [f0, c0] = stops[k], [f1, c1] = stops[k + 1];
+        const u = (f - f0) / (f1 - f0);
+        for (let c = 0; c < 3; c++) lut[i * 3 + c] = c0[c] + u * (c1[c] - c0[c]);
+      }
+      return lut;
+    })();
+
+    function decode(b64) {
+      const raw = atob(b64);
+      const out = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out;
+    }
+
+    const toDb = (byte) => meta.db_floor + byte * (meta.db_ceil - meta.db_floor) / 255;
+
+    function ingest(data) {
+      if (!data) return;
+      meta = { bin_hz: data.bin_hz, db_floor: data.db_floor, db_ceil: data.db_ceil,
+               sample_rate: data.sample_rate };
+      const incoming = (data.rows || []).map((r) => ({ t: r[0], bins: decode(r[1]) }));
+      if (data.history) {
+        const first = incoming.length ? incoming[0].t : Infinity;
+        rows = rows.filter((r) => r.t < first).concat(incoming);
+      } else if (incoming.length) {
+        // Bot clock jumped back (NTP after boot): start over.
+        if (rows.length && incoming[0].t < rows[rows.length - 1].t - 5) rows = [];
+        rows.push(...incoming);
+      }
+      // A changed FFT size would mix row lengths; keep only the newest shape.
+      if (rows.length) {
+        const n = rows[rows.length - 1].bins.length;
+        if (rows.some((r) => r.bins.length !== n)) rows = rows.filter((r) => r.bins.length === n);
+        if (peakHold && peakHold.length !== n) peakHold = null;
+      }
+      for (const r of incoming) {
+        if (!peakHold) peakHold = new Uint8Array(r.bins.length);
+        if (r.bins.length !== peakHold.length) continue;
+        for (let i = 0; i < r.bins.length; i++) if (r.bins[i] > peakHold[i]) peakHold[i] = r.bins[i];
+      }
+      if (rows.length) {
+        const cutoff = rows[rows.length - 1].t - KEEP_S;
+        let drop = 0;
+        while (drop < rows.length && rows[drop].t < cutoff) drop++;
+        if (drop) rows = rows.slice(drop);
+      }
+      if (!paused) draw();
+    }
+
+    function visibleRows() {
+      const src = frozen || rows;
+      if (!src.length) return [];
+      const start = src[src.length - 1].t - Number(windowSel.value);
+      let i = src.length - 1;
+      while (i > 0 && src[i - 1].t >= start) i--;
+      return src.slice(i);
+    }
+
+    function peakBin(bins, nBins) {
+      const lo = Math.max(1, Math.ceil(MIN_PEAK_HZ / meta.bin_hz));
+      let best = -1;
+      for (let i = lo; i < nBins; i++) if (best < 0 || bins[i] > bins[best]) best = i;
+      return best;
+    }
+
+    function fmtHz(hz) { return Math.round(hz).toLocaleString() + ' Hz'; }
+    function fmtPeak(bins, nBins) {
+      if (!bins || !meta) return '-';
+      const i = peakBin(bins, nBins);
+      return i < 0 ? '-' : `${fmtHz(i * meta.bin_hz)} (${toDb(bins[i]).toFixed(0)} dB)`;
+    }
+
+    function sizeCanvas(c) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = c.clientWidth, h = c.clientHeight;
+      if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+        c.width = Math.round(w * dpr);
+        c.height = Math.round(h * dpr);
+      }
+      const ctx = c.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      return { ctx, w, h };
+    }
+
+    function niceStep(range, ticks) {
+      const raw = range / ticks;
+      const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+      const n = raw / mag;
+      return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * mag;
+    }
+
+    function draw() {
+      const vis = visibleRows();
+      const W = sizeCanvas(waterfall), L = sizeCanvas(line);
+      if (!W.w || !L.w) return;
+      const pad = { left: 52, right: 10, top: 8, bottom: 24 };
+      const wPlotW = W.w - pad.left - pad.right, wPlotH = W.h - pad.top - pad.bottom;
+      const lPlotW = L.w - pad.left - pad.right, lPlotH = L.h - pad.top - pad.bottom;
+      const maxHz = Math.min(Number(maxFreqSel.value), meta ? meta.sample_rate / 2 : 8000);
+
+      for (const { ctx, w, h } of [W, L]) {
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.fillStyle = COLORS.axis;
+        if (!vis.length || !meta) {
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('Waiting for audio from the robot...', w / 2, h / 2);
+        }
+      }
+      if (!vis.length || !meta) {
+        geom = null;
+        document.getElementById('spectrum-peak-now').textContent = '-';
+        document.getElementById('spectrum-peak-hold').textContent = '-';
+        return;
+      }
+
+      const nBins = Math.min(vis[0].bins.length, Math.floor(maxHz / meta.bin_hz) + 1);
+      const windowS = Number(windowSel.value);
+      const tNow = vis[vis.length - 1].t;
+
+      // Color range from the visible data: 5th percentile to max, via a
+      // histogram of the byte values.
+      const hist = new Uint32Array(256);
+      let total = 0;
+      for (const r of vis) for (let i = 1; i < nBins; i++) { hist[r.bins[i]]++; total++; }
+      let lo = 0, acc = 0, hi = 255;
+      while (lo < 255 && acc + hist[lo] < total * 0.05) acc += hist[lo++];
+      while (hi > 0 && !hist[hi]) hi--;
+      if (hi - lo < 20) hi = Math.min(255, lo + 20);
+
+      // ---- Waterfall: render one pixel column per row offscreen, then
+      // stretch each to its own time span.
+      const off = document.createElement('canvas');
+      off.width = vis.length;
+      off.height = nBins;
+      const octx = off.getContext('2d');
+      const img = octx.createImageData(vis.length, nBins);
+      vis.forEach((r, x) => {
+        for (let i = 0; i < nBins; i++) {
+          const v = Math.max(0, Math.min(255, Math.round((r.bins[i] - lo) * 255 / (hi - lo))));
+          const p = ((nBins - 1 - i) * vis.length + x) * 4;
+          img.data[p] = LUT[v * 3]; img.data[p + 1] = LUT[v * 3 + 1]; img.data[p + 2] = LUT[v * 3 + 2];
+          img.data[p + 3] = 255;
+        }
+      });
+      octx.putImageData(img, 0, 0);
+      const wctx = W.ctx;
+      wctx.imageSmoothingEnabled = false;
+      wctx.fillStyle = '#0d083c';
+      wctx.fillRect(pad.left, pad.top, wPlotW, wPlotH);
+      const xOfT = (t) => pad.left + wPlotW * (1 - (tNow - t) / windowS);
+      const typicalDt = vis.length > 1 ? (tNow - vis[0].t) / (vis.length - 1) : 0.125;
+      const yScale = wPlotH / (nBins - 1 + 1);  // one bin per pixel row of the image
+      vis.forEach((r, x) => {
+        const x0 = Math.max(pad.left, xOfT(r.t - (x ? Math.min(r.t - vis[x - 1].t, 2 * typicalDt) : typicalDt)));
+        const x1 = xOfT(r.t);
+        if (x1 <= pad.left) return;
+        wctx.drawImage(off, x, 0, 1, nBins, x0, pad.top, Math.max(1, x1 - x0 + 0.5), nBins * yScale);
+      });
+
+      const yOfHz = (hz) => pad.top + wPlotH * (1 - hz / ((nBins - 1) * meta.bin_hz));
+      wctx.fillStyle = COLORS.axis;
+      wctx.strokeStyle = 'rgba(255,255,255,0.15)';
+      wctx.textAlign = 'right';
+      wctx.textBaseline = 'middle';
+      const hzStep = niceStep(maxHz, 5);
+      for (let hz = 0; hz <= maxHz + 1e-6; hz += hzStep) {
+        const y = Math.round(yOfHz(hz)) + 0.5;
+        wctx.beginPath(); wctx.moveTo(pad.left, y); wctx.lineTo(pad.left + wPlotW, y); wctx.stroke();
+        wctx.fillText(hz >= 1000 ? (hz / 1000) + 'k' : String(hz), pad.left - 6, y);
+      }
+      wctx.textAlign = 'center';
+      wctx.textBaseline = 'top';
+      const tStep = niceStep(windowS, 6);
+      for (let sec = 0; sec <= windowS + 1e-6; sec += tStep) {
+        const x = Math.round(pad.left + wPlotW * (1 - sec / windowS)) + 0.5;
+        wctx.fillText(sec === 0 ? 'now' : `-${sec}s`, x, pad.top + wPlotH + 6);
+      }
+      // Detections, as on the level chart: a line at each start and a bar
+      // along the top for its length.
+      for (const [a, b] of detections.spans(tNow - windowS, tNow)) {
+        const x0 = Math.max(pad.left, xOfT(a)), x1 = Math.min(pad.left + wPlotW, xOfT(b));
+        wctx.fillStyle = DETECTION_COLOR;
+        wctx.fillRect(x0, pad.top, Math.max(2, x1 - x0), 5);
+        if (xOfT(a) >= pad.left) {
+          wctx.save();
+          wctx.strokeStyle = DETECTION_COLOR;
+          wctx.lineWidth = 2;
+          wctx.beginPath(); wctx.moveTo(x0 + 0.5, pad.top); wctx.lineTo(x0 + 0.5, pad.top + wPlotH); wctx.stroke();
+          wctx.restore();
+        }
+      }
+
+      for (const t of ferrousHits.between(tNow - windowS, tNow)) {
+        const x = xOfT(t);
+        if (x < pad.left) continue;
+        wctx.save();
+        wctx.strokeStyle = FERROUS_COLOR;
+        wctx.lineWidth = 2;
+        wctx.setLineDash([4, 3]);
+        wctx.beginPath(); wctx.moveTo(x + 0.5, pad.top); wctx.lineTo(x + 0.5, pad.top + wPlotH); wctx.stroke();
+        wctx.restore();
+      }
+
+      wctx.save();
+      wctx.fillStyle = COLORS.axis;
+      wctx.translate(12, pad.top + wPlotH / 2);
+      wctx.rotate(-Math.PI / 2);
+      wctx.textAlign = 'center';
+      wctx.fillText('Hz', 0, 0);
+      wctx.restore();
+
+      // ---- Line: now, peak hold and window average, in dB.
+      const lctx = L.ctx;
+      const avg = new Float64Array(nBins);
+      for (const r of vis) for (let i = 0; i < nBins; i++) avg[i] += r.bins[i];
+      for (let i = 0; i < nBins; i++) avg[i] /= vis.length;
+      const dbLo = toDb(lo) - 5, dbHi = toDb(Math.max(hi, peakHold ? Math.max(...peakHold.slice(1, nBins)) : hi)) + 5;
+      const xOfHz = (hz) => pad.left + lPlotW * hz / ((nBins - 1) * meta.bin_hz);
+      const yOfDb = (db) => pad.top + lPlotH * (1 - (db - dbLo) / (dbHi - dbLo));
+      lctx.strokeStyle = COLORS.grid;
+      lctx.fillStyle = COLORS.axis;
+      lctx.textAlign = 'right';
+      lctx.textBaseline = 'middle';
+      const dbStep = niceStep(dbHi - dbLo, 4);
+      for (let db = Math.ceil(dbLo / dbStep) * dbStep; db <= dbHi; db += dbStep) {
+        const y = Math.round(yOfDb(db)) + 0.5;
+        lctx.beginPath(); lctx.moveTo(pad.left, y); lctx.lineTo(pad.left + lPlotW, y); lctx.stroke();
+        lctx.fillText(db + ' dB', pad.left - 4, y);
+      }
+      lctx.textAlign = 'center';
+      lctx.textBaseline = 'top';
+      for (let hz = 0; hz <= maxHz + 1e-6; hz += hzStep) {
+        const x = Math.round(xOfHz(hz)) + 0.5;
+        lctx.beginPath(); lctx.moveTo(x, pad.top); lctx.lineTo(x, pad.top + lPlotH); lctx.stroke();
+        lctx.fillText(hz >= 1000 ? (hz / 1000) + 'k' : String(hz), x, pad.top + lPlotH + 6);
+      }
+      const trace = (vals, color, width, isDb) => {
+        lctx.strokeStyle = color;
+        lctx.lineWidth = width;
+        lctx.beginPath();
+        for (let i = 0; i < nBins; i++) {
+          const db = isDb ? vals[i] : toDb(vals[i]);
+          const x = xOfHz(i * meta.bin_hz), y = Math.max(pad.top, Math.min(pad.top + lPlotH, yOfDb(db)));
+          if (i === 0) lctx.moveTo(x, y); else lctx.lineTo(x, y);
+        }
+        lctx.stroke();
+      };
+      trace(Array.from(avg, toDb), COLORS.avg, 1.25, true);
+      if (peakHold) trace(peakHold, COLORS.peak, 1, false);
+      const newest = vis[vis.length - 1].bins;
+      trace(newest, COLORS.now, 1.25, false);
+      lctx.lineWidth = 1;
+
+      // Marker and hover lines on both plots.
+      const vline = (ctx, x, top, h, color, dash) => {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.setLineDash(dash);
+        ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, top); ctx.lineTo(Math.round(x) + 0.5, top + h); ctx.stroke();
+        ctx.restore();
+      };
+      const hline = (ctx, y, left, w, color, dash) => {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.setLineDash(dash);
+        ctx.beginPath(); ctx.moveTo(left, Math.round(y) + 0.5); ctx.lineTo(left + w, Math.round(y) + 0.5); ctx.stroke();
+        ctx.restore();
+      };
+      if (markerHz != null && markerHz <= maxHz) {
+        hline(wctx, yOfHz(markerHz), pad.left, wPlotW, COLORS.marker, [5, 3]);
+        vline(lctx, xOfHz(markerHz), pad.top, lPlotH, COLORS.marker, [5, 3]);
+        lctx.fillStyle = COLORS.marker;
+        lctx.textAlign = 'left';
+        lctx.textBaseline = 'top';
+        lctx.fillText(fmtHz(markerHz), xOfHz(markerHz) + 4, pad.top + 2);
+      }
+
+      document.getElementById('spectrum-peak-now').textContent = fmtPeak(newest, nBins);
+      document.getElementById('spectrum-peak-hold').textContent = fmtPeak(peakHold, nBins);
+
+      geom = { pad, wPlotW, wPlotH, lPlotW, lPlotH, nBins, maxBinHz: (nBins - 1) * meta.bin_hz,
+               tNow, windowS, vis, avg, newest };
+      if (hover) {
+        const g = geom;
+        let hz = null;
+        if (hover.canvas === 'waterfall') {
+          hz = g.maxBinHz * (1 - (hover.y - pad.top) / wPlotH);
+          hline(wctx, hover.y, pad.left, wPlotW, '#ffffff', [2, 3]);
+        } else {
+          hz = g.maxBinHz * (hover.x - pad.left) / lPlotW;
+          vline(lctx, hover.x, pad.top, lPlotH, COLORS.axis, [2, 3]);
+        }
+        updateCursor(hz, hover);
+      }
+    }
+
+    function updateCursor(hz, h) {
+      const g = geom;
+      if (!g || hz == null || hz < 0 || hz > g.maxBinHz) { cursorEl.textContent = CURSOR_HINT; return; }
+      const i = Math.round(hz / meta.bin_hz);
+      let text = `${fmtHz(i * meta.bin_hz)}: now ${toDb(g.newest[i]).toFixed(0)} dB, ` +
+                 `avg ${toDb(g.avg[i]).toFixed(0)} dB`;
+      if (peakHold) text += `, peak ${toDb(peakHold[i]).toFixed(0)} dB`;
+      if (h.canvas === 'waterfall') {
+        const t = g.tNow - g.windowS * (1 - (h.x - g.pad.left) / g.wPlotW);
+        let nearest = null;
+        for (const r of g.vis) if (!nearest || Math.abs(r.t - t) < Math.abs(nearest.t - t)) nearest = r;
+        if (nearest) text += ` | at -${(g.tNow - nearest.t).toFixed(1)}s: ${toDb(nearest.bins[i]).toFixed(0)} dB`;
+      }
+      cursorEl.textContent = text;
+    }
+
+    function pointer(canvasName, c, ev) {
+      const rect = c.getBoundingClientRect();
+      return { canvas: canvasName, x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+    }
+
+    function hzAt(h) {
+      if (!geom) return null;
+      const g = geom;
+      const hz = h.canvas === 'waterfall'
+        ? g.maxBinHz * (1 - (h.y - g.pad.top) / g.wPlotH)
+        : g.maxBinHz * (h.x - g.pad.left) / g.lPlotW;
+      return hz < 0 || hz > g.maxBinHz ? null : Math.round(hz / meta.bin_hz) * meta.bin_hz;
+    }
+
+    for (const [name, c] of [['waterfall', waterfall], ['line', line]]) {
+      c.addEventListener('mousemove', (ev) => { hover = pointer(name, c, ev); draw(); });
+      c.addEventListener('mouseleave', () => { hover = null; cursorEl.textContent = CURSOR_HINT; draw(); });
+      // Click marks a frequency on both plots; clicking the mark again clears it.
+      c.addEventListener('click', (ev) => {
+        const hz = hzAt(pointer(name, c, ev));
+        if (hz == null) return;
+        markerHz = (markerHz != null && Math.abs(markerHz - hz) < 2 * meta.bin_hz) ? null : hz;
+        draw();
+      });
+    }
+    pauseBtn.addEventListener('click', () => {
+      paused = !paused;
+      frozen = paused ? rows.slice() : null;
+      pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+      pauseBtn.classList.toggle('active', paused);
+      draw();
+    });
+    document.getElementById('spectrum-clear-peak').addEventListener('click', () => {
+      peakHold = null;
+      draw();
+    });
+    windowSel.addEventListener('change', draw);
+    maxFreqSel.addEventListener('change', draw);
+    window.addEventListener('resize', draw);
+
+    // Save the bot's last 30 s of raw audio as a WAV, for offline analysis.
+    const clipBtn = document.getElementById('spectrum-save-clip');
+    const clipStatus = document.getElementById('spectrum-clip-status');
+    clipBtn.addEventListener('click', () => {
+      const label = document.getElementById('spectrum-clip-label').value.trim();
+      clipStatus.textContent = 'Saving...';
+      socket.emit('on_save_audio_clip', label ? { label } : {});
+    });
+    socket.on('on_audio_clip_saved', (data) => {
+      clipStatus.textContent = data && data.ok
+        ? `Saved ${data.seconds} s to ${data.path} on the robot`
+        : `Save failed: ${(data && data.error) || 'unknown error'}`;
+    });
+
+    draw();
+    return { ingest };
+  })();
+
+  socket.on('on_audio_spectrum', (data) => spectrumView.ingest(data));
+
+  // ---- Listen: raw detector audio, played through Web Audio -------------
+  // python/audio_stream.py sends on_audio_stream {rate, pcm} only to tabs
+  // that asked with on_set_audio_listen. pcm is base64 little-endian int16
+  // mono, arriving in ~125 ms blocks. Each block is scheduled right after the
+  // previous one, LEAD_S ahead of now, so network jitter does not click.
+  const audioListen = (() => {
+    const LEAD_S = 0.3;      // jitter buffer when (re)starting playback
+    const MAX_LAG_S = 1.5;   // queued further ahead than this: drop and resync
+    const btn = document.getElementById('audio-listen');
+    const vol = document.getElementById('audio-volume');
+    const volLabel = document.getElementById('audio-volume-label');
+    let ctx = null;
+    let gain = null;
+    let nextTime = 0;
+    let listening = false;
+    let scheduled = [];  // sources not yet finished, so stop() can cancel them
+
+    function setButton() {
+      btn.textContent = listening ? 'Stop listening' : 'Listen';
+      btn.classList.toggle('active', listening);
+    }
+
+    function start() {
+      // Created and resumed inside the click: browsers (iOS Safari above
+      // all) only allow audio to start from a user gesture.
+      if (!ctx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) {
+          btn.textContent = 'No Web Audio';
+          return;
+        }
+        ctx = new Ctx();
+        gain = ctx.createGain();
+        gain.connect(ctx.destination);
+      }
+      ctx.resume();
+      gain.gain.value = Number(vol.value);
+      nextTime = 0;
+      listening = true;
+      socket.emit('on_set_audio_listen', { enabled: true });
+      setButton();
+    }
+
+    function stop() {
+      listening = false;
+      socket.emit('on_set_audio_listen', { enabled: false });
+      // suspend() alone would leave the queued blocks to play first on the
+      // next Listen: stale audio, maybe a stale beep, ahead of live audio.
+      scheduled.forEach((src) => { try { src.stop(); } catch (e) { /* already ended */ } });
+      scheduled = [];
+      if (ctx) ctx.suspend();
+      setButton();
+    }
+
+    function ingest(data) {
+      if (!listening || !ctx || !data || !data.pcm) return;
+      const bytes = atob(data.pcm);
+      const n = bytes.length >> 1;
+      if (!n) return;
+      const buf = ctx.createBuffer(1, n, data.rate || 16000);
+      const out = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) {
+        let v = bytes.charCodeAt(2 * i) | (bytes.charCodeAt(2 * i + 1) << 8);
+        if (v >= 32768) v -= 65536;
+        out[i] = v / 32768;
+      }
+      const now = ctx.currentTime;
+      // Underrun (a late packet) or a backlog (tab was in the background):
+      // restart the schedule a little ahead of now rather than play late.
+      if (nextTime < now || nextTime - now > MAX_LAG_S) nextTime = now + LEAD_S;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(gain);
+      src.onended = () => { scheduled = scheduled.filter((s) => s !== src); };
+      scheduled.push(src);
+      src.start(nextTime);
+      nextTime += buf.duration;
+    }
+
+    btn.addEventListener('click', () => (listening ? stop() : start()));
+    vol.addEventListener('input', () => {
+      volLabel.textContent = Number(vol.value) + 'x';
+      if (gain) gain.gain.value = Number(vol.value);
+    });
+    // The server forgets listeners when they disconnect (and when the bot
+    // restarts), so a tab still listening asks again on reconnect.
+    socket.on('connect', () => {
+      if (listening) {
+        nextTime = 0;
+        socket.emit('on_set_audio_listen', { enabled: true });
+      }
+    });
+
+    return { ingest };
+  })();
+
+  socket.on('on_audio_stream', (data) => audioListen.ingest(data));
+
+  socket.on('on_receive_generated_path', (data) => {
+    console.log('Received generated path:', data)
+    console.log('Path points:', data['path'])
+    updateLawnmowerPath(data['path']);
+  });
+
+  let mapCenteredOnRobot = false;
+  socket.on('on_set_robot_position', (data) => {
+    robotState.report(data.robot_state);
+    if (data.loc_lat != null && data.loc_long != null) {
+      const newPosition = { lat: data.loc_lat, lng: data.loc_long };
+      
+      // Center map on robot's initial position (only once)
+      if (!mapCenteredOnRobot && map) {
+        map.setCenter(newPosition);
+        mapCenteredOnRobot = true;
+      }
+      
+      // Update marker position
+      if (window.trackedMarker) {
+        window.trackedMarker.setPosition(newPosition);
+        
+        // Update heading if provided
+        if (data.heading !== undefined) {
+          // Convert ENU heading (0° = East) to Google Maps heading (0° = North)
+          const googleMapsHeading = (90 - data.heading) % 360;
+          
+          const icon = window.trackedMarker.getIcon();
+          icon.rotation = googleMapsHeading; // Converted to Google Maps coordinate system
+          window.trackedMarker.setIcon(icon);
+          
+          // Update heading display (show ENU heading in status)
+          document.getElementById('robot-heading').textContent = `${data.heading.toFixed(1)}° (ENU)`;
+        }
+      }
+      
+      // Arduino-side PVT gap diagnostics — directly comparable to the
+      // Python-side "GPS Update Δ". If both numbers are similar, the
+      // jitter is real loop() stalling. If Arduino's max stays small
+      // and Python's is huge, Python isn't polling fast enough.
+      if (data.pvt_gap_last_ms != null) {
+        document.getElementById('pvt-gap').textContent =
+          `${data.pvt_gap_last_ms} / ${data.pvt_gap_max_ms ?? '?'} ms`;
+      }
+
+      // Age since the Arduino last saw a fresh PVT. Unlike pvt_count and
+      // the gap counters - which freeze at their last healthy value when the
+      // receiver goes quiet - this grows, so a silent GPS is visible rather
+      // than showing a reassuring stale interval. Red past 2s (the 5Hz
+      // receiver should deliver one every 200ms).
+      // Same ambiguity as the IMU age below: an age of 0 means both "just
+      // updated" and "never started", so when the sketch reports the receiver
+      // as never initialised, say that instead of showing a number.
+      {
+        const gpsAgeEl = document.getElementById('pvt-age');
+        if (data.do_gps === false) {
+          gpsAgeEl.textContent = 'not initialised';
+          gpsAgeEl.style.color = '#dc2626';
+        } else if (data.pvt_age_ms != null) {
+          const gpsAge = data.pvt_age_ms;
+          gpsAgeEl.textContent = `${gpsAge} ms`;
+          gpsAgeEl.style.color = gpsAge > 2000 ? '#dc2626' : '';
+        }
+      }
+      // Derived IMU fields. Age is colored red when stale (>2s with no
+      // event) so it's visually obvious when the BNO085 has wedged.
+      // An age of 0 is ambiguous on its own - it means both "just updated"
+      // and "never started" - so when the sketch reports the chip as never
+      // initialised or latched dead, show that state instead of a number.
+      // Both are red: the drive controllers take yaw from this sensor, so
+      // either one means there is no usable heading.
+      {
+        const ageEl = document.getElementById('imu-age');
+        if (data.do_imu === false) {
+          ageEl.textContent = 'not initialised';
+          ageEl.style.color = '#dc2626';
+        } else if (data.imu_dead === true) {
+          ageEl.textContent = 'wedged (latched off)';
+          ageEl.style.color = '#dc2626';
+        } else if (data.imu_since_last_event_ms != null) {
+          const age = data.imu_since_last_event_ms;
+          ageEl.textContent = `${age} ms`;
+          ageEl.style.color = age > 2000 ? '#dc2626' : '';
+        }
+      }
+      // Motion failsafe banner. Without this the robot simply stops with no
+      // stated reason, which is worse to diagnose in the field than the old
+      // (unsafe) behaviour of driving on regardless.
+      {
+        const banner = document.getElementById('failsafe-banner');
+        const headline = document.getElementById('failsafe-headline');
+        const detail = document.getElementById('failsafe-detail');
+        const asText = (v) => Array.isArray(v) ? v.join(', ') : (v || '');
+        const faultText = asText(data.failsafe_faults);
+        const pendingText = asText(data.failsafe_pending);
+
+        if (data.failsafe_enabled === false) {
+          banner.style.display = 'block';
+          banner.style.borderColor = '#f59e0b';
+          banner.style.background = '#fffbeb';
+          headline.style.color = '#b45309';
+          headline.textContent = 'Motion failsafe DISABLED';
+          detail.textContent = 'The robot will not be stopped on a lost fix or a wedged IMU.';
+        } else if (data.motion_allowed === false) {
+          banner.style.display = 'block';
+          banner.style.borderColor = '#dc2626';
+          banner.style.background = '#fef2f2';
+          headline.style.color = '#dc2626';
+          headline.textContent = 'Motion LATCHED OFF - all driving inhibited';
+          detail.textContent = (data.failsafe_reason || 'unknown fault') +
+            '. Power-cycle the IMU, then use "Clear Motion Latch".';
+        } else if (data.autonomy_allowed === false) {
+          banner.style.display = 'block';
+          banner.style.borderColor = '#f59e0b';
+          banner.style.background = '#fffbeb';
+          headline.style.color = '#b45309';
+          headline.textContent = 'Autonomy inhibited - manual driving still available';
+          detail.textContent = (data.failsafe_reason || faultText || 'GNSS fault') +
+            '. Path following resumes by itself when the fix recovers.';
+        } else if (pendingText) {
+          // Keyed on failsafe_pending, not failsafe_faults: a name only
+          // reaches faults once its grace has elapsed, by which point the
+          // autonomy branch above has already fired. This is the only state
+          // where the operator can see it coming and act first.
+          banner.style.display = 'block';
+          banner.style.borderColor = '#d1d5db';
+          banner.style.background = '#f9fafb';
+          headline.style.color = '#374151';
+          headline.textContent = 'Failsafe watching: ' + pendingText;
+          detail.textContent = 'Within the grace period. Driving is still allowed.';
+        } else {
+          banner.style.display = 'none';
+        }
+      }
+      // RTK carrier solution from the PVT packet (sketch "carr"): 0 = no
+      // RTK, 1 = float, 2 = fixed. "Fix Type" stays "3D Fix" under RTK, so
+      // this is the only readout that says whether corrections took.
+      {
+        const el = document.getElementById('rtk-carrier');
+        if (data.rtk_carrier != null) {
+          const names = { 0: 'no RTK', 1: 'RTK float', 2: 'RTK FIXED' };
+          const colors = { 0: '#dc2626', 1: '#b45309', 2: '#047857' };
+          const diff = data.rtk_diff_soln === true ? ', corrections applied'
+                     : data.rtk_diff_soln === false ? ', NO corrections' : '';
+          el.textContent = (names[data.rtk_carrier] ?? `carrier ${data.rtk_carrier}`) + diff;
+          el.style.color = colors[data.rtk_carrier] ?? '';
+        }
+      }
+      // Metal detector health. The audio thread can die silently (mic
+      // unplugged, stream ended) and the robot then scans without ever
+      // detecting anything. Nothing on the map shows that; this does.
+      {
+        const el = document.getElementById('audio-status');
+        if (data.audio_alive === false) {
+          el.textContent = 'DEAD - no detection (restart the app)';
+          el.style.color = '#dc2626';
+        } else if (data.audio_alive === true) {
+          const level = data.audio_level != null ? Math.round(data.audio_level) : '?';
+          const age = data.audio_chunk_age_s;
+          if (age == null) {
+            // A mic that opened but has never delivered a chunk: the
+            // thread is genuinely alive (blocked in mic.stream()), so the
+            // DEAD branch does not fire. last_chunk_age_s() is null until
+            // the first chunk and the server strips nulls, so the key is
+            // simply absent - which used to fall through to OK and read
+            // "OK (level ?)" forever while nothing was being detected.
+            el.textContent = `no audio yet (level ${level})`;
+            el.style.color = '#b45309';
+          } else if (age > 1.0) {
+            el.textContent = `stalled ${age.toFixed(1)}s ago (level ${level})`;
+            el.style.color = '#dc2626';
+          } else {
+            el.textContent = `OK (level ${level})`;
+            el.style.color = '#047857';
+          }
+        }
+      }
+      // Arduino-side motor dead-man: how many times the sketch had to
+      // zero the wheels because no motor command reached it for >1.5 s.
+      // A non-zero count means control ticks are running long, which is
+      // the condition that leaves the robot coasting on its last
+      // setpoint. Absent (and so N/A) until the sketch reports it.
+      {
+        const el = document.getElementById('deadman-trips');
+        if (data.deadman_trip_count != null) {
+          const trips = data.deadman_trip_count;
+          el.textContent = trips === 0
+            ? 'no trips'
+            : `${trips} trip${trips === 1 ? '' : 's'} - control loop stalled`;
+          el.style.color = trips === 0 ? '#047857' : '#dc2626';
+        }
+      }
+      // Robot status fields with formatting configuration
+      const robotStatusFields = {
+        'gps_position_text': { format: 'text', elementId: 'robot-position' },
+        'gps_update_interval_text': { format: 'text', elementId: 'gps-update-interval' },
+        'pvt_count': { format: 'text', elementId: 'pvt-count' },
+        'enu_position_text': { format: 'text', elementId: 'robot-enu-position' },
+        'rtk_status_text': { format: 'text', elementId: 'rtk-status' },
+        'rtk_accuracy': { format: 'decimal', decimals: 2, unit: 'm', elementId: 'status-rtk-accuracy' },
+        'satellite_count': { format: 'text', elementId: 'satellite-count' },
+        'signal_strength': { format: 'decimal', decimals: 1, unit: ' dBHz', elementId: 'status-signal-strength' },
+        'mag_calibration_status': { format: 'text', elementId: 'mag-calibration-status' }
+      };
+      
+      updateFieldsFromConfig(data, robotStatusFields);
+      updateTrackMonitor(data);
+      
+      // Update GNSS debug panel
+      updateGNSSDebug(data);
+    }
+  });
+
+  socket.on('on_navigation_debug', (data) => {
+    updateNavigationDebug(data);
+  });
+
+  socket.on('on_set_enu_origin', (data) => {
+    updateENUOriginMarker(data);
+  });
+
+  socket.on('on_polygon_rejected', (data) => {
+    console.warn('Polygon rejected:', data);
+    clearAll();
+    alert(
+      'Search area rejected: estimated ' + data.estimated_waypoints +
+      ' waypoints exceeds the cap of ' + data.cap + '. ' +
+      'Draw a smaller area, or increase lane spacing / waypoint interval.'
+    );
+  });
+
+  socket.on('on_restore_parameters', (data) => {
+    console.log('Restoring parameters from server:', data);
+    
+    // Restore unified configuration parameters
+    if (data.config_parameters) {
+      const config = data.config_parameters;
+      
+      // Loop through all config parameters and set corresponding HTML elements
+      for (const [paramName, paramValue] of Object.entries(config)) {
+        if (paramValue !== undefined) {
+          const element = document.getElementById(paramName);
+          if (element) {
+            // A saved_parameters.json written before failsafe_enabled became
+            // numeric still holds JSON true/false. Neither a number input nor
+            // a select can display "true", so they would silently render
+            // blank - on the one control where not knowing the state matters
+            // most. Coerce here so old save files keep working.
+            element.value = typeof paramValue === 'boolean'
+              ? (paramValue ? 1 : 0)
+              : paramValue;
+          }
+        }
+      }
+
+      if (config.google_maps_api_key) {
+        loadGoogleMaps(config.google_maps_api_key);
+      }
+    }
+
+    // Restore polygon if available
+    if (data.polygon_points && data.polygon_points.length > 0) {
+      restorePolygon(data.polygon_points);
+    }
+    
+    console.log('Parameters restored successfully');
+  });
+
+  function sendPolygonPoints() {
+    socket.emit('on_set_path_polygon', { polygon_points: getPolygonPoints() });
+  }
+
+  function updateENUOriginMarker(data) {
+    // ENU origin is a debug-only overlay; updateNavigationDebug redraws it on
+    // each tick, so toggling debug on later will surface it without requiring
+    // the server to resend on_set_enu_origin.
+    if (!navigationDebug.enabled) return;
+    if (data.enu_origin_lat && data.enu_origin_lon) {
+      const enuOriginPos = { lat: data.enu_origin_lat, lng: data.enu_origin_lon };
+      navigationDebug.enuOriginMarker = updateMarker(navigationDebug.enuOriginMarker, enuOriginPos, 'ENU Origin Point', '#8b5cf6', 8);
+      console.log(`ENU Origin updated to: ${data.enu_origin_lat.toFixed(6)}, ${data.enu_origin_lon.toFixed(6)}`);
+    }
+  }
+
+  function updateNavigationDebug(data) {
+    if (!navigationDebug.enabled) return;
+
+    // Server pre-computes lat/lng using the same ellipsoidal projection
+    // (pymap3d) used elsewhere in the bot. Trust those directly rather than
+    // redoing the conversion here with a flat-Earth approximation, whose
+    // error scales with distance from the ENU origin.
+    const robotPos = { lat: data.robot_lat, lng: data.robot_lng };
+    const lookaheadPos = { lat: data.lookahead_lat, lng: data.lookahead_lng };
+    const closestPos = { lat: data.closest_lat, lng: data.closest_lng };
+
+    // Current waypoint marker (blue circle with larger size for waypoint following)
+    navigationDebug.lookaheadMarker = updateMarker(navigationDebug.lookaheadMarker, lookaheadPos, 'Current Waypoint', '#3b82f6', 8);
+    
+    // Waypoint reach distance circle (dashed blue circle showing reach threshold)
+    if (data.waypoint_reach_distance && data.waypoint_reach_distance > 0) {
+      navigationDebug.waypointReachCircle = updateCircle(navigationDebug.waypointReachCircle, lookaheadPos, data.waypoint_reach_distance, '#3b82f6', 2, 0.3, 'Waypoint Reach Distance');
+    }
+
+    // Closest point marker (green circle)
+    navigationDebug.closestPointMarker = updateMarker(navigationDebug.closestPointMarker, closestPos, 'Closest Point on Path', '#10b981', 4);
+
+    // Target angle line (orange line from robot to lookahead)
+    navigationDebug.targetAngleLine = updatePolyline(navigationDebug.targetAngleLine, [robotPos, lookaheadPos], '#f59e0b', 3, 0.8);
+
+    // Robot heading arrow (red arrow showing current heading)
+    navigationDebug.robotHeadingArrow = updateHeadingArrow(navigationDebug.robotHeadingArrow, robotPos, data.robot_heading, '#ef4444', 'Robot Heading');
+
+    // Target angle arrow (blue arrow showing target direction)
+    navigationDebug.targetAngleArrow = updateHeadingArrow(navigationDebug.targetAngleArrow, robotPos, data.target_angle, '#3b82f6', 'Target Angle');
+
+    // Cross-track error line (perpendicular line from robot to path)
+    navigationDebug.crossTrackErrorLine = updatePolyline(navigationDebug.crossTrackErrorLine, [robotPos, closestPos], '#dc2626', 2, 0.6);
+
+    // Turning radius circle and curvature arc removed for sequential waypoint following
+
+    // ENU origin marker (purple circle)
+    if (data.enu_origin_lat && data.enu_origin_lon) {
+      const enuOriginPos = { lat: data.enu_origin_lat, lng: data.enu_origin_lon };
+      navigationDebug.enuOriginMarker = updateMarker(navigationDebug.enuOriginMarker, enuOriginPos, 'ENU Origin Point', '#8b5cf6', 8);
+    }
+
+    // GPS uncertainty circle (orange circle around robot)
+    updateGPSUncertaintyCircle(robotPos, data.gps_accuracy);
+
+    // Update status panel
+    updateStatusPanel(data);
+
+    // Lookahead history removed for sequential waypoint following
+
+    // Console logging (angles already in degrees from backend)
+    const targetAngleDeg = data.target_angle.toFixed(1);
+    const robotHeadingDeg = data.robot_heading.toFixed(1);
+    
+    console.log(`Navigation Debug:
+      Robot: ${data.robot_lat.toFixed(6)}, ${data.robot_lng.toFixed(6)}
+      Target Angle: ${targetAngleDeg}° (ENU: 0°=East)
+      Robot Heading: ${robotHeadingDeg}° (ENU: 0°=East)
+      Current Waypoint: ${data.lookahead_lat.toFixed(6)}, ${data.lookahead_lng.toFixed(6)}
+      Distance to Waypoint: ${data.segment_distance ? data.segment_distance.toFixed(2) + 'm' : '∞'}
+      Cross-track Error: ${data.cross_track_error.toFixed(2)} m
+      Segment: ${data.current_segment}/${data.total_segments}
+      Waypoints: ${data.current_segment}/${data.path_length}
+      Progress: ${(data.path_progress * 100).toFixed(1)}%
+      Metal Detector Mode: Sequential Waypoint Following`);
+  }
+
+  // Helper functions for navigation visualizations
+  function updateMarker(markerRef, position, title, color, scale) {
+    if (!markerRef) {
+      return new google.maps.Marker({
+        map: map,
+        position: position,
+        title: title,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: scale,
+          fillColor: color,
+          fillOpacity: 1,
+          strokeColor: '#ffffff',
+          strokeWeight: 2
+        }
+      });
+    } else {
+      markerRef.setPosition(position);
+      return markerRef;
+    }
+  }
+
+  function updatePolyline(polylineRef, path, color, weight, opacity) {
+    if (!polylineRef) {
+      return new google.maps.Polyline({
+        map: map,
+        path: path,
+        strokeColor: color,
+        strokeWeight: weight,
+        strokeOpacity: opacity
+      });
+    } else {
+      polylineRef.setPath(path);
+      return polylineRef;
+    }
+  }
+
+  function updateHeadingArrow(arrowRef, position, heading, color, title) {
+    // Convert ENU heading (0° = East) to Google Maps heading (0° = North)
+    // ENU: 0° = East, 90° = North, 180° = West, 270° = South
+    // Google Maps: 0° = North, 90° = East, 180° = South, 270° = West
+    // Conversion: google_maps_heading = (90° - enu_heading) % 360°
+    const googleMapsHeading = (90 - heading) % 360;
+    
+    if (!arrowRef) {
+      return new google.maps.Marker({
+        map: map,
+        position: position,
+        title: title,
+        icon: {
+          path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+          scale: 4,
+          fillColor: color,
+          fillOpacity: 0.8,
+          strokeColor: '#ffffff',
+          strokeWeight: 1,
+          rotation: googleMapsHeading  // Converted to Google Maps coordinate system
+        }
+      });
+    } else {
+      arrowRef.setPosition(position);
+      const icon = arrowRef.getIcon();
+      icon.rotation = googleMapsHeading;  // Converted to Google Maps coordinate system
+      arrowRef.setIcon(icon);
+      return arrowRef;
+    }
+  }
+
+  let googleMapsLoaded = false;
+
+  function loadGoogleMaps(apiKey) {
+    if (googleMapsLoaded) return; // don't load twice
+    googleMapsLoaded = true;
+
+    const script = document.createElement('script');
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly&libraries=geometry,marker&callback=init`;
+    script.async = true;
+    document.head.appendChild(script);
+  }
+
+  // The live numbers under the map's debug legend (#navigation-status).
+  function updateStatusPanel(data) {
+    const targetAngleDeg = data.target_angle.toFixed(1);
+    const robotHeadingDeg = data.robot_heading.toFixed(1);
+    const angularError = (data.target_angle - data.robot_heading).toFixed(1);
+    const distance = data.segment_distance ? data.segment_distance.toFixed(2) + ' m' : '∞';
+
+    const rows = [
+      ['Robot state', data.robot_state || 'UNKNOWN'],
+      ['Status', data.status || 'OK'],
+      ['Distance to waypoint', distance],
+      ['Cross-track error', `${data.cross_track_error.toFixed(2)} m`],
+      ['Robot heading (ENU, 0°=East)', `${robotHeadingDeg}°`],
+      ['Target angle (ENU, 0°=East)', `${targetAngleDeg}°`],
+      ['Angular error', `${angularError}°`],
+      ['GPS accuracy', data.gps_accuracy ? data.gps_accuracy.toFixed(2) + ' m' : 'N/A'],
+      ['v_cmd', `${data.v_cmd.toFixed(2)} m/s`],
+      ['ω', `${data.omega.toFixed(2)} rad/s`],
+      ['v_L', `${data.v_L.toFixed(2)} m/s`],
+      ['v_R', `${data.v_R.toFixed(2)} m/s`],
+      ['Segment', `${data.current_segment}/${data.total_segments}`],
+      ['Waypoints', `${data.current_segment}/${data.path_length}`],
+      ['Path progress', `${(data.path_progress * 100).toFixed(1)}%`],
+    ];
+    // Built with textContent, not innerHTML: state and status are strings
+    // from the server.
+    const panel = document.getElementById('navigation-status');
+    panel.replaceChildren(...rows.map(([label, value]) => {
+      const stat = document.createElement('div');
+      stat.className = 'stat';
+      const labelEl = document.createElement('span');
+      labelEl.className = 'stat-label';
+      labelEl.textContent = label;
+      const valueEl = document.createElement('span');
+      valueEl.className = 'stat-value';
+      valueEl.textContent = value;
+      stat.append(labelEl, valueEl);
+      return stat;
+    }));
+  }
+
+  function updateCircle(circleRef, center, radius, strokeColor, strokeWeight, fillOpacity, title) {
+    if (!circleRef) {
+      return new google.maps.Circle({
+        map: map,
+        center: center,
+        radius: radius,
+        strokeColor: strokeColor,
+        strokeWeight: strokeWeight,
+        strokeOpacity: 0.8,
+        fillColor: strokeColor,
+        fillOpacity: fillOpacity,
+        title: title
+      });
+    } else {
+      circleRef.setCenter(center);
+      circleRef.setRadius(radius);
+      return circleRef;
+    }
+  }
+
+  function createPathDots(path) {
+    // Clear existing path dots
+    clearPathDots();
+    
+    // Create 5px dots for each path point
+    path.forEach((point, index) => {
+      const dot = new google.maps.Marker({
+        map: map,
+        position: point,
+        title: `Path Point ${index + 1}`,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: 1,  // 1px dot
+          fillColor: '#000000',  // Black dots to contrast with blue path
+          fillOpacity: 1,
+          strokeColor: 'transparent',
+          strokeWeight: 0
+        },
+        zIndex: 10  // Higher z-index so they appear on top of the path line
+      });
+      navigationDebug.pathDots.push(dot);
+    });
+  }
+
+  function clearPathDots() {
+    // Remove all existing path dots from the map
+    navigationDebug.pathDots.forEach(dot => {
+      if (dot && dot.setMap) {
+        dot.setMap(null);
+      }
+    });
+    navigationDebug.pathDots = [];
+  }
+
+  function updateGPSUncertaintyCircle(robotPos, gpsAccuracy) {
+    // Only show uncertainty circle if we have GPS accuracy data
+    if (gpsAccuracy && gpsAccuracy > 0) {
+      if (!navigationDebug.gpsUncertaintyCircle) {
+        navigationDebug.gpsUncertaintyCircle = new google.maps.Circle({
+          map: map,
+          center: robotPos,
+          radius: gpsAccuracy,
+          strokeColor: '#f97316',
+          strokeOpacity: 0.6,
+          strokeWeight: 2,
+          fillColor: '#f97316',
+          fillOpacity: 0.1
+        });
+      } else {
+        navigationDebug.gpsUncertaintyCircle.setCenter(robotPos);
+        navigationDebug.gpsUncertaintyCircle.setRadius(gpsAccuracy);
+      }
+    } else if (navigationDebug.gpsUncertaintyCircle) {
+      // Hide the circle if no accuracy data
+      navigationDebug.gpsUncertaintyCircle.setMap(null);
+      navigationDebug.gpsUncertaintyCircle = null;
+    }
+  }
+
+  function clearNavigationDebug() {
+    // Clear all markers and polylines
+    const elements = [
+      'lookaheadMarker', 'targetAngleLine', 'closestPointMarker',
+      'robotHeadingArrow', 'targetAngleArrow', 'crossTrackErrorLine', 
+      'enuOriginMarker', 'gpsUncertaintyCircle', 'waypointReachCircle'
+    ];
+    
+    elements.forEach(element => {
+      if (navigationDebug[element]) {
+        if (navigationDebug[element].setMap) {
+          navigationDebug[element].setMap(null);
+        }
+        navigationDebug[element] = null;
+      }
+    });
+    
+    // Clear path dots
+    clearPathDots();
+    
+    // Clear status panel
+    document.getElementById('navigation-status').replaceChildren();
+  }
+
+  function toggle_navigation_debug() {
+    navigationDebug.enabled = !navigationDebug.enabled;
+    const legend = document.getElementById('navigation-legend');
+    legend.hidden = !navigationDebug.enabled;
+    document.getElementById('navigation-debug-toggle')
+      .classList.toggle('active', navigationDebug.enabled);
+
+    if (!navigationDebug.enabled) {
+      clearNavigationDebug();
+      // Show the tracked marker when debug is disabled
+      if (window.trackedMarker) {
+        window.trackedMarker.setMap(map);
+      }
+    } else {
+      // Hide the tracked marker when debug is enabled
+      if (window.trackedMarker) {
+        window.trackedMarker.setMap(null);
+      }
+    }
+    console.log('Navigation Debug:', navigationDebug.enabled ? 'Enabled' : 'Disabled');
+  }
+  </script>
+</body>
+</html>

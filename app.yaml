@@ -1,0 +1,5 @@
+name: metaldetectingbot
+description: ""
+bricks:
+- arduino:web_ui: {}
+icon: 😀

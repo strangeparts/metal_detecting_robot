@@ -1,0 +1,62 @@
+---
+description: Python indentation rules for consistent 2-space indentation
+alwaysApply: true
+globs:
+  - "**/*.py"
+---
+
+# Python Indentation Rule
+
+## Overview
+All Python code in this project must use 2-space indentation consistently.
+
+## Rule
+- **Always use 2 spaces for indentation in Python files**
+- Never use tabs
+- Never use 4 spaces
+- Never mix different indentation styles
+
+## Examples
+
+### Correct (2 spaces):
+```python
+def example_function():
+  if condition:
+    return True
+  else:
+    return False
+```
+
+### Incorrect (4 spaces):
+```python
+def example_function():
+    if condition:
+        return True
+    else:
+        return False
+```
+
+### Incorrect (tabs):
+```python
+def example_function():
+	if condition:
+		return True
+	else:
+		return False
+```
+
+## Existing Exception
+The dev harness shims are older 4-space files: `python/dev/fakes.py`, `python/dev/run_web_server.py`, and the stub `arduino` package under `python/dev/arduino/`. When editing one of those, match the file's existing 4-space indentation rather than mixing styles in one file, and don't reindent them as a side effect of an unrelated change. Everything else in `python/` (including `python/dev/smoke_sequence.py`) is 2-space.
+
+## Enforcement
+- All new Python code must follow this rule
+- When editing existing Python files, maintain 2-space indentation
+- IDE/editor should be configured to use 2 spaces for Python files
+- `.flake8` ignores E111 and E114 (indentation not a multiple of four) so 2-space code lints clean
+- Code reviews should verify indentation consistency
+
+## Rationale
+- Consistent with project standards
+- Maintains code readability
+- Prevents indentation-related errors
+- Ensures uniform code style across the project

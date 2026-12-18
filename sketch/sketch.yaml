@@ -1,0 +1,16 @@
+profiles:
+  default:
+    fqbn: arduino:zephyr:unoq
+    platforms:
+      - platform: arduino:zephyr
+    libraries:
+      - MsgPack (0.4.2)
+      - DebugLog (0.8.4)
+      - ArxContainer (0.7.0)
+      - ArxTypeTraits (0.3.1)
+      - Adafruit Unified Sensor (1.1.15)
+      - Adafruit BNO055 (1.6.4)
+      - Adafruit BusIO (1.17.2)
+      - Adafruit BNO08x (1.2.5)
+      - SparkFun u-blox GNSS v3 (3.1.12)
+default_profile: default

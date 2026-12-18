@@ -1,0 +1,16 @@
+# coverage.py config for the unit suite. Run from python/:
+#   coverage run -m pytest -q . && coverage report
+[run]
+source = .
+omit =
+    dev/*
+    venv/*
+    *_test.py
+
+[report]
+# CI fails below this. Everything left uncovered is hardware-only: main.py's
+# entry point, enforce_duration's real sleep, and Bridge-dependent branches
+# the fakes cannot reach. Raise it when those get a seam, never lower it.
+fail_under = 90
+show_missing = true
+skip_covered = true

@@ -1,0 +1,14 @@
+*.pyc
+.cache/
+venv/
+.*.swp
+.cursorai/journal/
+.claude/
+saved_polygon.json
+saved_parameters.json
+config.yaml
+# NTRIP caster login; see python/config.py.
+ntrip_credentials.json
+.coverage
+audio_clips/
+.venv
